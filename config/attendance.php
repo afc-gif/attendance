@@ -94,4 +94,13 @@ return [
     'public_ip_service_url' => env('OFFICE_PUBLIC_IP_SERVICE_URL', null),
     'public_ip_detection_timeout' => (int) env('OFFICE_PUBLIC_IP_TIMEOUT', 5),
     'office_ip_network_id' => env('OFFICE_IP_NETWORK_ID', null),
+
+    /*
+    |--------------------------------------------------------------------------
+    | Initial Daily Reporting Deadline
+    |--------------------------------------------------------------------------
+    |
+    | Used only until HR saves a deadline in the persistent hr_settings table.
+    */
+    'daily_reporting_default_deadline' => '18:00',
 ];

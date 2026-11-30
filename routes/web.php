@@ -16,6 +16,8 @@ use App\Http\Controllers\Hr\IdCardController;
 use App\Http\Controllers\Hr\OrganizationController;
 use App\Http\Controllers\Hr\ReportController;
 use App\Http\Controllers\Hr\SettingController;
+use App\Http\Controllers\DailyReportController;
+use App\Http\Controllers\Hr\DailyReportingController;
 use Illuminate\Support\Facades\Route;
 
 // Authentication & Self-Registration Routes
@@ -36,6 +38,8 @@ Route::middleware(['auth'])->group(function () {
     Route::get('/', [AttendanceController::class, 'dashboard'])->middleware('staff.passkey')->name('attendance.dashboard');
     Route::get('/attendance', [AttendanceController::class, 'dashboard'])->middleware('staff.passkey');
     Route::get('/attendance/history', [AttendanceController::class, 'history'])->middleware('staff.passkey')->name('attendance.history');
+    Route::get('/staff/daily-reports', [DailyReportController::class, 'index'])->middleware('staff.passkey')->name('staff.daily-reports.index');
+    Route::post('/staff/daily-reports', [DailyReportController::class, 'store'])->middleware('staff.passkey')->name('staff.daily-reports.store');
 
     Route::post('/attendance/check-in', [AttendanceController::class, 'checkIn'])->middleware('staff.passkey')->name('attendance.check-in');
     Route::post('/attendance/check-out', [AttendanceController::class, 'checkOut'])->middleware('staff.passkey')->name('attendance.check-out');
@@ -113,6 +117,12 @@ Route::middleware(['auth'])->group(function () {
     // HR Management - server-side restricted to HR and Super Admin.
     Route::middleware('hr_access')->prefix('admin/hr')->name('admin.hr.')->group(function () {
         Route::get('/', [DashboardController::class, 'index'])->name('dashboard');
+        Route::get('/daily-reports', [DailyReportingController::class, 'index'])->name('daily-reports.index');
+        Route::get('/daily-reports/history/{employee}', [DailyReportingController::class, 'history'])->name('daily-reports.history');
+        Route::get('/daily-reports/report/{report}', [DailyReportingController::class, 'show'])->name('daily-reports.show');
+        Route::post('/daily-reports/report/{report}/review', [DailyReportingController::class, 'review'])->name('daily-reports.review');
+        Route::post('/daily-reports/excuse', [DailyReportingController::class, 'excuse'])->name('daily-reports.excuse');
+        Route::post('/daily-reports/evaluate/{employee}', [DailyReportingController::class, 'evaluate'])->name('daily-reports.evaluate');
 
         Route::get('/employees', [EmployeeController::class, 'index'])->name('employees.index');
         Route::get('/employees/create', [EmployeeController::class, 'create'])->name('employees.create');

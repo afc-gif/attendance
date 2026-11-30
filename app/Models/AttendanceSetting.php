@@ -9,6 +9,8 @@ class AttendanceSetting extends Model
 {
     use HasFactory;
 
+    public const DEFAULT_WORKING_DAYS = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday'];
+
     protected $fillable = [
         'key',
         'value',
@@ -23,6 +25,17 @@ class AttendanceSetting extends Model
 
         $decoded = json_decode($setting->value, true);
         return (json_last_error() === JSON_ERROR_NONE) ? $decoded : $setting->value;
+    }
+
+    public static function workingDays(): array
+    {
+        $workingDays = static::get('working_days', self::DEFAULT_WORKING_DAYS);
+
+        if (! is_array($workingDays)) {
+            throw new \UnexpectedValueException('The saved attendance working days setting is invalid.');
+        }
+
+        return array_values($workingDays);
     }
 
     public static function set(string $key, mixed $value): void

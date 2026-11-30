@@ -717,7 +717,7 @@ class AdminAttendanceController extends Controller
             'auto_checkout_enabled' => AttendanceSetting::get('auto_checkout_enabled', true),
             'auto_checkout_time' => AttendanceSetting::get('auto_checkout_time', '17:00'),
             'timezone' => AttendanceSetting::get('timezone', config('app.timezone', 'UTC')),
-            'working_days' => AttendanceSetting::get('working_days', ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday']),
+            'working_days' => AttendanceSetting::workingDays(),
         ];
 
         return view('admin.attendance.settings', compact('settings'));

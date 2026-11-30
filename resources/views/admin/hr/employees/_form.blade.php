@@ -54,6 +54,13 @@
         <label class="text-xs font-bold text-slate-600">Probation end<input type="date" name="probation_end_date" value="{{ old('probation_end_date', optional($employee?->probation_end_date)->format('Y-m-d')) }}" class="mt-1 w-full px-3 py-2 border border-slate-300 rounded-lg"></label>
         <label class="text-xs font-bold text-slate-600">Employment status<select name="employment_status" required class="mt-1 w-full px-3 py-2 border border-slate-300 rounded-lg">@foreach(['active','inactive','terminated','resigned'] as $status)<option value="{{ $status }}" @selected(old('employment_status', $employee?->employment_status ?? 'active') === $status)>{{ ucfirst($status) }}</option>@endforeach</select></label>
         <label class="text-xs font-bold text-slate-600">Confirmation status<select name="confirmation_status" required class="mt-1 w-full px-3 py-2 border border-slate-300 rounded-lg">@foreach(['pending','probation','confirmed'] as $status)<option value="{{ $status }}" @selected(old('confirmation_status', $employee?->confirmation_status ?? 'pending') === $status)>{{ ucfirst($status) }}</option>@endforeach</select></label>
+        <label class="text-xs font-bold text-slate-600 md:col-span-2">Daily reporting
+            <span class="mt-1 flex items-center gap-2 rounded-lg border border-slate-300 px-3 py-2 font-normal">
+                <input type="hidden" name="daily_reporting_required" value="0">
+                <input type="checkbox" name="daily_reporting_required" value="1" @checked(old('daily_reporting_required', $employee?->daily_reporting_required ?? false)) class="rounded border-slate-300 text-indigo-600">
+                <span>Require this employee to submit a daily work report</span>
+            </span>
+        </label>
     </div>
 </div>
 

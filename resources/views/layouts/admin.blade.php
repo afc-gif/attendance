@@ -156,6 +156,9 @@
                                 <a href="{{ route('admin.hr.reports.index') }}" class="flex items-center gap-3 px-3.5 py-2.5 rounded-xl text-xs font-extrabold transition {{ request()->routeIs('admin.hr.reports.*') ? 'bg-indigo-600 text-white shadow-md' : 'text-slate-300 hover:bg-slate-800 hover:text-white' }}">
                                     <span class="w-4 h-4 text-indigo-300">R</span><span>HR Reports</span>
                                 </a>
+                                <a href="{{ route('admin.hr.daily-reports.index') }}" class="flex items-center gap-3 px-3.5 py-2.5 rounded-xl text-xs font-extrabold transition {{ request()->routeIs('admin.hr.daily-reports.*') ? 'bg-indigo-600 text-white shadow-md' : 'text-slate-300 hover:bg-slate-800 hover:text-white' }}">
+                                    <span class="w-4 h-4 text-indigo-300">D</span><span>Daily Reporting</span>
+                                </a>
                                 <a href="{{ route('admin.hr.settings.index') }}" class="flex items-center gap-3 px-3.5 py-2.5 rounded-xl text-xs font-extrabold transition {{ request()->routeIs('admin.hr.settings.*') ? 'bg-indigo-600 text-white shadow-md' : 'text-slate-300 hover:bg-slate-800 hover:text-white' }}">
                                     <span class="w-4 h-4 text-indigo-300">S</span><span>Settings</span>
                                 </a>

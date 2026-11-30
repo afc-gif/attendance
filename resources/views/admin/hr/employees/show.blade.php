@@ -89,6 +89,7 @@
                 <div class="flex justify-between"><span class="text-slate-400">Manager</span><strong>{{ $employee->reportingManager?->full_name ?? '—' }}</strong></div>
                 <div class="flex justify-between"><span class="text-slate-400">Status</span><strong>{{ ucfirst($employee->employment_status) }}</strong></div>
                 <div class="flex justify-between"><span class="text-slate-400">Confirmation</span><strong>{{ ucfirst($employee->confirmation_status) }}</strong></div>
+                <div class="flex justify-between"><span class="text-slate-400">Daily reporting</span><strong>{{ $employee->daily_reporting_required ? 'Required' : 'Not required' }}</strong></div>
                 <div class="flex justify-between"><span class="text-slate-400">Probation end</span><strong>{{ $employee->probation_end_date?->format('M j, Y') ?? '—' }}</strong></div>
                 <div class="flex justify-between"><span class="text-slate-400">Login account</span><strong>{{ $employee->user?->email ?? 'Not linked' }}</strong></div>
                 @if($employee->user)

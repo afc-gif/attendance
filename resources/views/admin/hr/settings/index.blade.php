@@ -8,6 +8,10 @@
         <form method="POST" action="{{ route('admin.hr.settings.update') }}" class="space-y-4">@csrf @method('PUT')
             <label class="block text-xs font-bold text-slate-600">Default probation period (days)<input type="number" name="probation_default_days" min="1" max="365" value="{{ old('probation_default_days', $settings['probation_default_days']) }}" required class="mt-1 w-full px-3 py-2 border border-slate-300 rounded-lg"></label>
             <label class="block text-xs font-bold text-slate-600">HR contact email<input type="email" name="hr_contact_email" value="{{ old('hr_contact_email', $settings['hr_contact_email']) }}" class="mt-1 w-full px-3 py-2 border border-slate-300 rounded-lg"></label>
+            <label class="block text-xs font-bold text-slate-600">Daily Reporting Submission Deadline
+                <input type="time" name="daily_report_deadline" step="60" value="{{ old('daily_report_deadline', $settings['daily_report_deadline']) }}" required class="mt-1 w-full px-3 py-2 border border-slate-300 rounded-lg">
+                <span class="mt-1 block text-[11px] font-normal text-slate-500">Reports submitted after this time are marked late. Current deadline: {{ \Carbon\Carbon::createFromFormat('H:i', $settings['daily_report_deadline'])->format('g:i A') }}.</span>
+            </label>
             <button class="bg-indigo-600 text-white px-4 py-2.5 rounded-xl text-xs font-bold">Save Settings</button>
         </form>
     </div>

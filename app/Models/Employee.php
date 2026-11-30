@@ -20,6 +20,7 @@ class Employee extends Model
         'employment_status', 'confirmation_status',
         'passport_photo_path', 'passport_photo_original_name',
         'passport_photo_mime', 'passport_photo_size', 'id_card_signature_path',
+        'daily_reporting_required',
     ];
 
     protected function casts(): array
@@ -29,6 +30,7 @@ class Employee extends Model
             'employment_date' => 'date',
             'probation_start_date' => 'date',
             'probation_end_date' => 'date',
+            'daily_reporting_required' => 'boolean',
         ];
     }
 
@@ -65,6 +67,21 @@ class Employee extends Model
     public function employmentHistories()
     {
         return $this->hasMany(EmployeeEmploymentHistory::class);
+    }
+
+    public function dailyReports()
+    {
+        return $this->hasMany(DailyReport::class);
+    }
+
+    public function performanceEvaluations()
+    {
+        return $this->hasMany(DailyPerformanceEvaluation::class);
+    }
+
+    public function dailyReportExceptions()
+    {
+        return $this->hasMany(DailyReportException::class);
     }
 
     public function getFullNameAttribute(): string

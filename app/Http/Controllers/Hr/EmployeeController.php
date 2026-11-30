@@ -363,6 +363,7 @@ class EmployeeController extends Controller
             'probation_end_date' => ['nullable', 'date', 'after_or_equal:probation_start_date'],
             'employment_status' => ['required', Rule::in(['active', 'inactive', 'terminated', 'resigned'])],
             'confirmation_status' => ['required', Rule::in(['pending', 'probation', 'confirmed'])],
+            'daily_reporting_required' => ['sometimes', 'boolean'],
         ]);
 
         if (! empty($validated['user_id'])) {

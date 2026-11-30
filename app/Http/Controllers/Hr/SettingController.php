@@ -4,6 +4,7 @@ namespace App\Http\Controllers\Hr;
 
 use App\Http\Controllers\Controller;
 use App\Models\HrSetting;
+use App\Services\DailyReportingService;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Storage;
@@ -11,12 +12,13 @@ use Illuminate\Support\Str;
 
 class SettingController extends Controller
 {
-    public function index()
+    public function index(DailyReportingService $dailyReporting)
     {
         $settings = [
             'employee_id_format' => HrSetting::getValue('employee_id_format', 'ART/ AFC plus 6-digit sequence'),
             'probation_default_days' => HrSetting::getValue('probation_default_days', '90'),
             'hr_contact_email' => HrSetting::getValue('hr_contact_email', ''),
+            'daily_report_deadline' => $dailyReporting->deadline(),
         ];
         $hrSignatures = [];
         $disk = Storage::disk('local');
@@ -39,10 +41,16 @@ class SettingController extends Controller
         $validated = $request->validate([
             'probation_default_days' => ['required', 'integer', 'min:1', 'max:365'],
             'hr_contact_email' => ['nullable', 'email', 'max:255'],
+            'daily_report_deadline' => [
+                'required',
+                'date_format:H:i',
+                'regex:/\A(?:[01]\d|2[0-3]):[0-5]\d\z/',
+            ],
         ]);
 
         HrSetting::setValue('probation_default_days', $validated['probation_default_days']);
         HrSetting::setValue('hr_contact_email', $validated['hr_contact_email'] ?? '');
+        HrSetting::setValue(DailyReportingService::SETTING_KEY, $validated['daily_report_deadline']);
 
         return back()->with('success', 'HR settings updated successfully.');
     }
