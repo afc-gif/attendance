@@ -17,6 +17,8 @@ use App\Http\Controllers\Hr\OrganizationController;
 use App\Http\Controllers\Hr\ReportController;
 use App\Http\Controllers\Hr\SettingController;
 use App\Http\Controllers\DailyReportController;
+use App\Http\Controllers\EmployeeTaskManagementController;
+use App\Http\Controllers\EmployeeTaskStaffController;
 use App\Http\Controllers\Hr\DailyReportingController;
 use Illuminate\Support\Facades\Route;
 
@@ -40,6 +42,24 @@ Route::middleware(['auth'])->group(function () {
     Route::get('/attendance/history', [AttendanceController::class, 'history'])->middleware('staff.passkey')->name('attendance.history');
     Route::get('/staff/daily-reports', [DailyReportController::class, 'index'])->middleware('staff.passkey')->name('staff.daily-reports.index');
     Route::post('/staff/daily-reports', [DailyReportController::class, 'store'])->middleware('staff.passkey')->name('staff.daily-reports.store');
+
+    Route::prefix('staff/tasks')->name('staff.tasks.')->middleware('staff.passkey')->group(function () {
+        Route::get('/', [EmployeeTaskStaffController::class, 'index'])->name('index');
+        Route::get('/assignments/{assignment}', [EmployeeTaskStaffController::class, 'show'])->name('show');
+        Route::post('/assignments/{assignment}/acknowledge', [EmployeeTaskStaffController::class, 'acknowledge'])->name('acknowledge');
+        Route::post('/assignments/{assignment}/start', [EmployeeTaskStaffController::class, 'start'])->name('start');
+        Route::post('/assignments/{assignment}/updates', [EmployeeTaskStaffController::class, 'update'])->name('updates.store');
+        Route::post('/assignments/{assignment}/complete', [EmployeeTaskStaffController::class, 'complete'])->name('complete');
+    });
+
+    Route::prefix('admin/tasks')->name('admin.tasks.')->middleware('admin.console')->group(function () {
+        Route::get('/', [EmployeeTaskManagementController::class, 'index'])->name('index');
+        Route::post('/', [EmployeeTaskManagementController::class, 'store'])->name('store');
+        Route::get('/{task}', [EmployeeTaskManagementController::class, 'show'])->name('show');
+        Route::put('/{task}', [EmployeeTaskManagementController::class, 'update'])->name('update');
+        Route::put('/{task}/assignments', [EmployeeTaskManagementController::class, 'assignments'])->name('assignments.update');
+        Route::post('/{task}/cancel', [EmployeeTaskManagementController::class, 'cancel'])->name('cancel');
+    });
 
     Route::post('/attendance/check-in', [AttendanceController::class, 'checkIn'])->middleware('staff.passkey')->name('attendance.check-in');
     Route::post('/attendance/check-out', [AttendanceController::class, 'checkOut'])->middleware('staff.passkey')->name('attendance.check-out');
