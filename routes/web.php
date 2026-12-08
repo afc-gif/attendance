@@ -20,6 +20,7 @@ use App\Http\Controllers\DailyReportController;
 use App\Http\Controllers\EmployeeTaskManagementController;
 use App\Http\Controllers\EmployeeTaskManagementPageController;
 use App\Http\Controllers\EmployeeTaskStaffController;
+use App\Http\Controllers\EmployeeTaskStaffPageController;
 use App\Http\Controllers\Hr\DailyReportingController;
 use Illuminate\Support\Facades\Route;
 
@@ -51,6 +52,15 @@ Route::middleware(['auth'])->group(function () {
         Route::post('/assignments/{assignment}/start', [EmployeeTaskStaffController::class, 'start'])->name('start');
         Route::post('/assignments/{assignment}/updates', [EmployeeTaskStaffController::class, 'update'])->name('updates.store');
         Route::post('/assignments/{assignment}/complete', [EmployeeTaskStaffController::class, 'complete'])->name('complete');
+    });
+
+    Route::prefix('staff/my-tasks')->name('staff.my-tasks.')->middleware('staff.passkey')->group(function () {
+        Route::get('/', [EmployeeTaskStaffPageController::class, 'index'])->name('index');
+        Route::get('/assignments/{assignment}', [EmployeeTaskStaffPageController::class, 'show'])->name('show');
+        Route::post('/assignments/{assignment}/acknowledge', [EmployeeTaskStaffPageController::class, 'acknowledge'])->name('acknowledge');
+        Route::post('/assignments/{assignment}/start', [EmployeeTaskStaffPageController::class, 'start'])->name('start');
+        Route::post('/assignments/{assignment}/updates', [EmployeeTaskStaffPageController::class, 'update'])->name('updates.store');
+        Route::post('/assignments/{assignment}/complete', [EmployeeTaskStaffPageController::class, 'complete'])->name('complete');
     });
 
     Route::prefix('admin/tasks')->name('admin.tasks.')->middleware('admin.console')->group(function () {
