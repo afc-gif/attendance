@@ -18,6 +18,7 @@ use App\Http\Controllers\Hr\ReportController;
 use App\Http\Controllers\Hr\SettingController;
 use App\Http\Controllers\DailyReportController;
 use App\Http\Controllers\EmployeeTaskManagementController;
+use App\Http\Controllers\EmployeeTaskManagementPageController;
 use App\Http\Controllers\EmployeeTaskStaffController;
 use App\Http\Controllers\Hr\DailyReportingController;
 use Illuminate\Support\Facades\Route;
@@ -59,6 +60,17 @@ Route::middleware(['auth'])->group(function () {
         Route::put('/{task}', [EmployeeTaskManagementController::class, 'update'])->name('update');
         Route::put('/{task}/assignments', [EmployeeTaskManagementController::class, 'assignments'])->name('assignments.update');
         Route::post('/{task}/cancel', [EmployeeTaskManagementController::class, 'cancel'])->name('cancel');
+    });
+
+    Route::prefix('admin/task-management')->name('admin.task-management.')->middleware('admin.console')->group(function () {
+        Route::get('/', [EmployeeTaskManagementPageController::class, 'index'])->name('index');
+        Route::get('/create', [EmployeeTaskManagementPageController::class, 'create'])->name('create');
+        Route::post('/', [EmployeeTaskManagementPageController::class, 'store'])->name('store');
+        Route::get('/{task}/edit', [EmployeeTaskManagementPageController::class, 'edit'])->name('edit');
+        Route::get('/{task}', [EmployeeTaskManagementPageController::class, 'show'])->name('show');
+        Route::put('/{task}', [EmployeeTaskManagementPageController::class, 'update'])->name('update');
+        Route::put('/{task}/assignments', [EmployeeTaskManagementPageController::class, 'assignments'])->name('assignments.update');
+        Route::post('/{task}/cancel', [EmployeeTaskManagementPageController::class, 'cancel'])->name('cancel');
     });
 
     Route::post('/attendance/check-in', [AttendanceController::class, 'checkIn'])->middleware('staff.passkey')->name('attendance.check-in');
