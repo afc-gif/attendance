@@ -5,6 +5,7 @@ namespace App\Http\Controllers\Hr;
 use App\Http\Controllers\Controller;
 use App\Models\AttendanceRecord;
 use App\Models\DailyPerformanceEvaluation;
+use App\Models\DailyPerformanceEvaluationCorrection;
 use App\Models\DailyReport;
 use App\Models\DailyReportException;
 use App\Models\DailyReportExceptionHistory;
@@ -15,6 +16,7 @@ use Illuminate\Http\Request;
 use Illuminate\Pagination\LengthAwarePaginator;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\Rule;
+use Illuminate\Validation\ValidationException;
 
 class DailyReportingController extends Controller
 {
@@ -149,15 +151,16 @@ class DailyReportingController extends Controller
     public function show(DailyReport $report, DailyReportingService $dailyReporting)
     {
         $report->load(['employee.department', 'employee.position', 'employee.user.staffProfile', 'tasks', 'reviews.reviewer', 'user']);
-        $evaluations = DailyPerformanceEvaluation::with('evaluator')
+        $evaluations = DailyPerformanceEvaluation::with(['evaluator', 'corrections.correctingUser'])
             ->where('employee_id', $report->employee_id)
             ->latest('evaluated_at')
             ->limit(20)
             ->get();
+        $punctualitySuggestion = $this->punctualitySuggestion($report->employee, $report->report_date->toDateString());
 
         $reportLate = $dailyReporting->isReportLate($report);
 
-        return view('admin.hr.daily-reports.show', compact('report', 'evaluations', 'reportLate'));
+        return view('admin.hr.daily-reports.show', compact('report', 'evaluations', 'reportLate', 'punctualitySuggestion'));
     }
 
     public function review(Request $request, DailyReport $report)
@@ -231,6 +234,32 @@ class DailyReportingController extends Controller
         return back()->with('success', 'Report exception saved. Previous decisions remain in the audit history.');
     }
 
+    public function evaluationForm(Request $request, Employee $employee)
+    {
+        $validated = $request->validate(['evaluation_date' => ['nullable', 'date']]);
+        $evaluationDate = isset($validated['evaluation_date'])
+            ? \Carbon\Carbon::parse($validated['evaluation_date'])->toDateString()
+            : now()->toDateString();
+        $employee->loadMissing('user');
+        $report = DailyReport::query()
+            ->where('employee_id', $employee->id)
+            ->whereDate('report_date', $evaluationDate)
+            ->first();
+        $evaluation = DailyPerformanceEvaluation::with('evaluator')
+            ->where('employee_id', $employee->id)
+            ->whereDate('evaluation_date', $evaluationDate)
+            ->latest('evaluated_at')
+            ->first();
+        $attendance = $employee->user_id
+            ? AttendanceRecord::query()->where('user_id', $employee->user_id)->whereDate('attendance_date', $evaluationDate)->first()
+            : null;
+        $punctualitySuggestion = $this->punctualitySuggestion($employee, $evaluationDate);
+
+        return view('admin.hr.daily-reports.evaluate', compact(
+            'employee', 'evaluationDate', 'report', 'evaluation', 'attendance', 'punctualitySuggestion'
+        ));
+    }
+
     public function evaluate(Request $request, Employee $employee)
     {
         $labels = ['Excellent', 'Good', 'Satisfactory', 'Needs Improvement', 'Poor', 'Not Applicable'];
@@ -251,25 +280,127 @@ class DailyReportingController extends Controller
         if (! empty($validated['daily_report_id'])) {
             $related = DailyReport::findOrFail($validated['daily_report_id']);
             abort_if($related->employee_id !== $employee->id, 422, 'The related report does not belong to this employee.');
+            abort_if(
+                $related->report_date->toDateString() !== \Carbon\Carbon::parse($validated['evaluation_date'])->toDateString(),
+                422,
+                'The related report date must match the evaluation date.'
+            );
+        } else {
+            $validated['daily_report_id'] = DailyReport::query()
+                ->where('employee_id', $employee->id)
+                ->whereDate('report_date', $validated['evaluation_date'])
+                ->value('id');
         }
 
-        if (empty($validated['punctuality'])) {
-            $attendance = AttendanceRecord::where('user_id', $employee->user_id)
-                ->whereDate('attendance_date', $validated['evaluation_date'])
-                ->first();
-            if ($attendance?->check_in_at) {
-                $validated['punctuality'] = $attendance->isLate() ? 'Needs Improvement' : 'Good';
+        DB::transaction(function () use ($employee, $validated, $request) {
+            // Lock the employee row so concurrent HR submissions cannot create duplicate daily evaluations.
+            Employee::query()->whereKey($employee->id)->lockForUpdate()->firstOrFail();
+            $alreadyEvaluated = DailyPerformanceEvaluation::query()
+                ->where('employee_id', $employee->id)
+                ->whereDate('evaluation_date', $validated['evaluation_date'])
+                ->lockForUpdate()
+                ->exists();
+
+            if ($alreadyEvaluated) {
+                throw ValidationException::withMessages([
+                    'evaluation_date' => 'An evaluation already exists for this employee and date. Existing evaluation history was preserved.',
+                ]);
             }
-        }
 
-        DailyPerformanceEvaluation::create([
-            ...$validated,
-            'employee_id' => $employee->id,
-            'evaluating_user_id' => $request->user()->id,
-            'evaluated_at' => now(),
+            DailyPerformanceEvaluation::create([
+                ...$validated,
+                'employee_id' => $employee->id,
+                'evaluating_user_id' => $request->user()->id,
+                'evaluated_at' => now(),
+            ]);
+        });
+
+        return back()->with('success', 'Performance evaluation saved to the employee history.');
+    }
+
+    public function correctEvaluationForm(Employee $employee, DailyPerformanceEvaluation $evaluation)
+    {
+        abort_if($evaluation->employee_id !== $employee->id, 404);
+
+        $evaluation->load(['evaluator', 'corrections.correctingUser']);
+
+        return view('admin.hr.daily-reports.correct-evaluation', compact('employee', 'evaluation'));
+    }
+
+    public function correctEvaluation(Request $request, Employee $employee, DailyPerformanceEvaluation $evaluation)
+    {
+        abort_if($evaluation->employee_id !== $employee->id, 404);
+
+        $ratings = ['Excellent', 'Good', 'Satisfactory', 'Needs Improvement', 'Poor', 'Not Applicable'];
+        $fields = [
+            'dressing_appearance', 'professional_conduct', 'teamwork', 'communication',
+            'productivity', 'initiative', 'quality_of_work', 'punctuality', 'comments',
+        ];
+        $validated = $request->validate([
+            'reason' => ['required', 'string', 'max:2000'],
+            'dressing_appearance' => ['nullable', Rule::in($ratings)],
+            'professional_conduct' => ['nullable', Rule::in($ratings)],
+            'teamwork' => ['nullable', Rule::in($ratings)],
+            'communication' => ['nullable', Rule::in($ratings)],
+            'productivity' => ['nullable', Rule::in($ratings)],
+            'initiative' => ['nullable', Rule::in($ratings)],
+            'quality_of_work' => ['nullable', Rule::in($ratings)],
+            'punctuality' => ['nullable', Rule::in($ratings)],
+            'comments' => ['nullable', 'string', 'max:5000'],
         ]);
 
-        return back()->with('success', 'Separate performance evaluation saved.');
+        DB::transaction(function () use ($employee, $evaluation, $validated, $fields, $request) {
+            $lockedEvaluation = DailyPerformanceEvaluation::query()
+                ->whereKey($evaluation->id)
+                ->where('employee_id', $employee->id)
+                ->lockForUpdate()
+                ->firstOrFail();
+
+            $originalValues = collect($fields)
+                ->mapWithKeys(fn (string $field) => [$field => $lockedEvaluation->getAttribute($field)])
+                ->all();
+            $submittedValues = array_intersect_key($validated, array_flip($fields));
+            $updatedValues = array_merge($originalValues, $submittedValues);
+
+            if ($updatedValues === $originalValues) {
+                throw ValidationException::withMessages([
+                    'reason' => 'Change at least one evaluation value before recording a correction.',
+                ]);
+            }
+
+            $lockedEvaluation->forceFill($submittedValues)->save();
+
+            DailyPerformanceEvaluationCorrection::create([
+                'evaluation_id' => $lockedEvaluation->id,
+                'employee_id' => $employee->id,
+                'original_values' => $originalValues,
+                'updated_values' => $updatedValues,
+                'reason' => $validated['reason'],
+                'correcting_user_id' => $request->user()->id,
+                'correcting_user_name' => $request->user()->name,
+                'corrected_at' => now(),
+            ]);
+        });
+
+        return back()->with('success', 'Evaluation correction saved. The previous values and correction details remain in the audit history.');
+    }
+
+    private function punctualitySuggestion(Employee $employee, string $evaluationDate): ?string
+    {
+        if (! $employee->user_id) {
+            return null;
+        }
+
+        $attendance = AttendanceRecord::query()
+            ->where('user_id', $employee->user_id)
+            ->whereDate('attendance_date', $evaluationDate)
+            ->first();
+
+        if (! $attendance?->check_in_at) {
+            return null;
+        }
+
+        return $attendance->isLate() ? 'Needs Improvement' : 'Good';
     }
 
     public function history(Employee $employee, DailyReportingService $dailyReporting)
@@ -281,7 +412,7 @@ class DailyReportingController extends Controller
         $reports->getCollection()->each(function (DailyReport $report) use ($dailyReporting) {
             $report->setAttribute('late_at_submission', $dailyReporting->isReportLate($report));
         });
-        $evaluations = DailyPerformanceEvaluation::with('evaluator')
+        $evaluations = DailyPerformanceEvaluation::with(['evaluator', 'corrections.correctingUser'])
             ->where('employee_id', $employee->id)
             ->latest('evaluated_at')
             ->paginate(20, ['*'], 'evaluations_page');

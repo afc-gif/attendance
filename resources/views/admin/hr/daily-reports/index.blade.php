@@ -23,6 +23,7 @@
                     <td class="p-3">{{ $row->attendance?->check_in_at?->format('g:i A') ?? '—' }}</td>
                     <td class="p-3"><span class="rounded-full px-2.5 py-1 font-bold bg-slate-100 text-slate-700">{{ $row->status }}</span></td>
                     <td class="p-3 text-right">
+                        <a href="{{ route('admin.hr.daily-reports.evaluate.form', ['employee' => $row->employee, 'evaluation_date' => $selectedDate]) }}" class="mr-1 inline-block rounded-lg bg-indigo-600 px-3 py-2 font-bold text-white">Evaluate</a>
                         @if($row->exception)
                             <details class="mb-2 text-left">
                                 <summary class="cursor-pointer font-bold text-indigo-700">Exception history ({{ $row->exception->history->count() }})</summary>

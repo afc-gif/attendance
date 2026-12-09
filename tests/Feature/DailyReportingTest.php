@@ -9,9 +9,12 @@ use App\Models\DailyReport;
 use App\Models\DailyReportException;
 use App\Models\DailyReportExceptionHistory;
 use App\Models\DailyReportReview;
+use App\Models\DailyPerformanceEvaluation;
+use App\Models\DailyPerformanceEvaluationCorrection;
 use App\Models\Employee;
 use App\Models\HrSetting;
 use App\Models\User;
+use App\Services\HrAnalyticsService;
 use Carbon\CarbonImmutable;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Tests\TestCase;
@@ -826,6 +829,20 @@ class DailyReportingTest extends TestCase
         $employee = $this->employeeFor($staff);
 
         $this->actingAs($admin)
+            ->get(route('admin.hr.daily-reports.evaluate.form', [
+                'employee' => $employee,
+                'evaluation_date' => now()->toDateString(),
+            ]))
+            ->assertForbidden();
+
+        $this->actingAs($staff)
+            ->get(route('admin.hr.daily-reports.evaluate.form', [
+                'employee' => $employee,
+                'evaluation_date' => now()->toDateString(),
+            ]))
+            ->assertForbidden();
+
+        $this->actingAs($admin)
             ->post(route('admin.hr.daily-reports.evaluate', $employee), [
                 'evaluation_date' => now()->toDateString(),
                 'communication' => 'Good',
@@ -833,5 +850,337 @@ class DailyReportingTest extends TestCase
             ->assertForbidden();
 
         $this->assertDatabaseCount('daily_performance_evaluations', 0);
+    }
+
+    public function test_hr_and_super_admin_can_evaluate_from_register_without_checkin_or_report(): void
+    {
+        $date = now()->toDateString();
+
+        foreach (['hr', 'super_admin'] as $role) {
+            $actor = User::factory()->create(['role' => $role, 'status' => 'approved']);
+            $staff = User::factory()->create(['role' => 'artsci_staff', 'status' => 'approved']);
+            $employee = $this->employeeFor($staff);
+
+            $this->actingAs($actor)
+                ->get(route('admin.hr.daily-reports.index', ['date' => $date]))
+                ->assertOk()
+                ->assertSee(route('admin.hr.daily-reports.evaluate.form', [
+                    'employee' => $employee,
+                    'evaluation_date' => $date,
+                ]), false);
+
+            $this->get(route('admin.hr.daily-reports.evaluate.form', [
+                'employee' => $employee,
+                'evaluation_date' => $date,
+            ]))->assertOk()
+                ->assertSee('No report submitted')
+                ->assertSee('No check-in was recorded for this date');
+
+            $this->post(route('admin.hr.daily-reports.evaluate', $employee), [
+                'evaluation_date' => $date,
+                'teamwork' => 'Good',
+                'comments' => 'Partial evaluation without attendance.',
+            ])->assertRedirect()
+                ->assertSessionHas('success');
+
+            $evaluation = DailyPerformanceEvaluation::where('employee_id', $employee->id)->firstOrFail();
+            $this->assertSame($date, $evaluation->evaluation_date->toDateString());
+            $this->assertNull($evaluation->daily_report_id);
+            $this->assertSame($actor->id, $evaluation->evaluating_user_id);
+            $this->assertSame('Good', $evaluation->teamwork);
+            $this->assertNull($evaluation->punctuality);
+        }
+    }
+
+    public function test_evaluation_form_suggests_actual_punctuality_and_hr_can_override_it(): void
+    {
+        $hr = User::factory()->create(['role' => 'hr', 'status' => 'approved']);
+        $lateStaff = User::factory()->create(['role' => 'artsci_staff', 'status' => 'approved']);
+        $lateEmployee = $this->employeeFor($lateStaff);
+        $date = now()->toDateString();
+        AttendanceRecord::create([
+            'user_id' => $lateStaff->id,
+            'attendance_date' => $date,
+            'check_in_at' => now()->setTime(10, 0),
+            'status' => 'late',
+        ]);
+
+        $this->actingAs($hr)->get(route('admin.hr.daily-reports.evaluate.form', [
+            'employee' => $lateEmployee,
+            'evaluation_date' => $date,
+        ]))->assertOk()
+            ->assertSee('Punctuality suggestion from the recorded check-in:')
+            ->assertSee('<option value="Needs Improvement" selected>', false);
+
+        $this->post(route('admin.hr.daily-reports.evaluate', $lateEmployee), [
+            'evaluation_date' => $date,
+            'punctuality' => 'Good',
+        ])->assertRedirect();
+        $this->assertSame('Good', DailyPerformanceEvaluation::where('employee_id', $lateEmployee->id)->firstOrFail()->punctuality);
+
+        $onTimeStaff = User::factory()->create(['role' => 'artsci_staff', 'status' => 'approved']);
+        $onTimeEmployee = $this->employeeFor($onTimeStaff);
+        AttendanceRecord::create([
+            'user_id' => $onTimeStaff->id,
+            'attendance_date' => $date,
+            'check_in_at' => now()->setTime(8, 0),
+            'status' => 'present',
+        ]);
+        $this->get(route('admin.hr.daily-reports.evaluate.form', [
+            'employee' => $onTimeEmployee,
+            'evaluation_date' => $date,
+        ]))->assertOk()->assertSee('<option value="Good" selected>', false);
+    }
+
+    public function test_evaluation_links_matching_report_rejects_another_employees_report_and_prevents_duplicates(): void
+    {
+        $hr = User::factory()->create(['role' => 'hr', 'status' => 'approved']);
+        $firstStaff = User::factory()->create(['role' => 'artsci_staff', 'status' => 'approved']);
+        $secondStaff = User::factory()->create(['role' => 'artsci_staff', 'status' => 'approved']);
+        $firstEmployee = $this->employeeFor($firstStaff);
+        $secondEmployee = $this->employeeFor($secondStaff);
+        $date = now()->toDateString();
+        $otherReport = DailyReport::create([
+            'employee_id' => $secondEmployee->id,
+            'user_id' => $secondStaff->id,
+            'report_date' => $date,
+            'work_completed' => 'Another employee report',
+            'status' => 'submitted',
+            'submitted_at' => now(),
+        ]);
+
+        $this->actingAs($hr)->post(route('admin.hr.daily-reports.evaluate', $firstEmployee), [
+            'evaluation_date' => $date,
+            'daily_report_id' => $otherReport->id,
+            'communication' => 'Good',
+        ])->assertUnprocessable();
+        $this->assertDatabaseCount('daily_performance_evaluations', 0);
+
+        $matchingReport = DailyReport::create([
+            'employee_id' => $firstEmployee->id,
+            'user_id' => $firstStaff->id,
+            'report_date' => $date,
+            'work_completed' => 'Matching report',
+            'status' => 'submitted',
+            'submitted_at' => now(),
+        ]);
+        $this->post(route('admin.hr.daily-reports.evaluate', $firstEmployee), [
+            'evaluation_date' => $date,
+            'communication' => 'Satisfactory',
+        ])->assertRedirect()->assertSessionHas('success');
+        $evaluation = DailyPerformanceEvaluation::where('employee_id', $firstEmployee->id)->firstOrFail();
+        $this->assertSame($matchingReport->id, $evaluation->daily_report_id);
+
+        $this->post(route('admin.hr.daily-reports.evaluate', $firstEmployee), [
+            'evaluation_date' => $date,
+            'communication' => 'Poor',
+        ])->assertSessionHasErrors('evaluation_date');
+        $this->assertDatabaseCount('daily_performance_evaluations', 1);
+        $this->assertSame('Satisfactory', $evaluation->fresh()->communication);
+    }
+
+    public function test_saved_evaluation_remains_in_employee_history_and_analytics(): void
+    {
+        $hr = User::factory()->create(['role' => 'hr', 'status' => 'approved']);
+        $staff = User::factory()->create(['role' => 'artsci_staff', 'status' => 'approved']);
+        $employee = $this->employeeFor($staff);
+        $date = now()->toDateString();
+        $report = DailyReport::create([
+            'employee_id' => $employee->id,
+            'user_id' => $staff->id,
+            'report_date' => $date,
+            'work_completed' => 'Daily work entry',
+            'status' => 'submitted',
+            'submitted_at' => now(),
+        ]);
+        $this->actingAs($hr)->post(route('admin.hr.daily-reports.evaluate', $employee), [
+            'evaluation_date' => $date,
+            'productivity' => 'Excellent',
+            'comments' => 'Recorded from the register.',
+        ])->assertRedirect();
+
+        $this->assertSame($report->id, DailyPerformanceEvaluation::where('employee_id', $employee->id)->firstOrFail()->daily_report_id);
+
+        $this->get(route('admin.hr.daily-reports.history', $employee))
+            ->assertOk()
+            ->assertSee('Excellent')
+            ->assertSee('Recorded from the register.');
+        $this->get(route('admin.hr.daily-reports.show', $report))
+            ->assertOk()
+            ->assertSee('Employee evaluation history')
+            ->assertSee('Excellent')
+            ->assertSee('Recorded from the register.');
+
+        $analytics = app(HrAnalyticsService::class)->weekly($hr, 'ARTSCI', employeeId: $employee->id, date: $date);
+        $this->assertSame(1, $analytics['performance']['evaluation_count']);
+        $this->assertSame(1, $analytics['performance']['distributions']['productivity']['outcomes']['Excellent']);
+    }
+
+    public function test_hr_and_super_admin_can_correct_evaluations_with_append_only_audit_snapshots(): void
+    {
+        $evaluator = User::factory()->create(['role' => 'hr', 'status' => 'approved']);
+        $hr = User::factory()->create(['role' => 'hr', 'status' => 'approved']);
+        $superAdmin = User::factory()->create(['role' => 'super_admin', 'status' => 'approved']);
+        $staff = User::factory()->create(['role' => 'artsci_staff', 'status' => 'approved']);
+        $employee = $this->employeeFor($staff);
+        $date = now()->subDay()->toDateString();
+        $originalEvaluatedAt = now()->subDay();
+        $evaluation = DailyPerformanceEvaluation::create([
+            'employee_id' => $employee->id,
+            'evaluating_user_id' => $evaluator->id,
+            'evaluation_date' => $date,
+            'daily_report_id' => null,
+            'communication' => 'Good',
+            'teamwork' => null,
+            'comments' => 'Original comments',
+            'evaluated_at' => $originalEvaluatedAt,
+        ]);
+
+        $this->actingAs($hr)->get(route('admin.hr.daily-reports.evaluations.correct', [
+            'employee' => $employee, 'evaluation' => $evaluation,
+        ]))->assertOk()
+            ->assertSee('Original evaluator')
+            ->assertSee('Original comments');
+
+        $this->post(route('admin.hr.daily-reports.evaluations.correct.update', [
+            'employee' => $employee, 'evaluation' => $evaluation,
+        ]), [
+            'reason' => 'Corrected after reviewing the supervisor notes.',
+            'correcting_user_id' => $superAdmin->id,
+            'communication' => 'Excellent',
+            'teamwork' => 'Good',
+            'comments' => 'First corrected comments',
+        ])->assertRedirect()->assertSessionHas('success');
+
+        $firstAudit = DailyPerformanceEvaluationCorrection::where('evaluation_id', $evaluation->id)->firstOrFail();
+        $this->assertSame('Good', $firstAudit->original_values['communication']);
+        $this->assertNull($firstAudit->original_values['teamwork']);
+        $this->assertSame('Excellent', $firstAudit->updated_values['communication']);
+        $this->assertSame('Good', $firstAudit->updated_values['teamwork']);
+        $this->assertSame($hr->id, $firstAudit->correcting_user_id);
+        $this->assertSame($hr->name, $firstAudit->correcting_user_name);
+        $this->assertNotNull($firstAudit->corrected_at);
+
+        $this->travel(1)->minutes();
+        $this->actingAs($superAdmin)->post(route('admin.hr.daily-reports.evaluations.correct.update', [
+            'employee' => $employee, 'evaluation' => $evaluation,
+        ]), [
+            'reason' => 'Adjusted after a second HR review.',
+            'communication' => 'Poor',
+            'teamwork' => '',
+            'comments' => 'Second corrected comments',
+        ])->assertRedirect();
+
+        $audits = DailyPerformanceEvaluationCorrection::where('evaluation_id', $evaluation->id)->orderBy('id')->get();
+        $current = $evaluation->fresh();
+        $this->assertCount(2, $audits);
+        $this->assertSame('Excellent', $audits[1]->original_values['communication']);
+        $this->assertSame('Poor', $audits[1]->updated_values['communication']);
+        $this->assertSame($superAdmin->id, $audits[1]->correcting_user_id);
+        $this->assertGreaterThanOrEqual($audits[0]->corrected_at->timestamp, $audits[1]->corrected_at->timestamp);
+        $this->assertSame('Poor', $current->communication);
+        $this->assertNull($current->teamwork);
+        $this->assertSame('Second corrected comments', $current->comments);
+        $this->assertSame($evaluator->id, $current->evaluating_user_id);
+        $this->assertSame($date, $current->evaluation_date->toDateString());
+        $this->assertSame($originalEvaluatedAt->timestamp, $current->evaluated_at->timestamp);
+
+        $analytics = app(HrAnalyticsService::class)->weekly($hr, 'ARTSCI', employeeId: $employee->id, date: $date);
+        $this->assertSame(1, $analytics['performance']['evaluation_count']);
+        $this->assertSame(1, $analytics['performance']['distributions']['communication']['outcomes']['Poor']);
+        $this->assertSame(0, $analytics['performance']['distributions']['communication']['outcomes']['Good'] ?? 0);
+
+        $this->get(route('admin.hr.daily-reports.history', $employee))
+            ->assertOk()->assertSee('Corrected')->assertSee('Adjusted after a second HR review.')
+            ->assertSee('Good → Excellent')->assertSee('Excellent → Poor');
+    }
+
+    public function test_corrections_require_reason_and_reject_invalid_ratings_or_wrong_employee(): void
+    {
+        $hr = User::factory()->create(['role' => 'hr', 'status' => 'approved']);
+        $staff = User::factory()->create(['role' => 'artsci_staff', 'status' => 'approved']);
+        $otherStaff = User::factory()->create(['role' => 'artsci_staff', 'status' => 'approved']);
+        $employee = $this->employeeFor($staff);
+        $otherEmployee = $this->employeeFor($otherStaff);
+        $evaluation = DailyPerformanceEvaluation::create([
+            'employee_id' => $employee->id,
+            'evaluating_user_id' => $hr->id,
+            'evaluation_date' => now()->toDateString(),
+            'communication' => 'Good',
+            'evaluated_at' => now(),
+        ]);
+
+        $this->actingAs($hr)->post(route('admin.hr.daily-reports.evaluations.correct.update', [
+            'employee' => $employee, 'evaluation' => $evaluation,
+        ]), ['communication' => 'Excellent'])->assertSessionHasErrors('reason');
+        $this->post(route('admin.hr.daily-reports.evaluations.correct.update', [
+            'employee' => $employee, 'evaluation' => $evaluation,
+        ]), ['reason' => 'Invalid rating test', 'communication' => 'Outstanding'])->assertSessionHasErrors('communication');
+
+        $this->get(route('admin.hr.daily-reports.evaluations.correct', [
+            'employee' => $otherEmployee, 'evaluation' => $evaluation,
+        ]))->assertNotFound();
+        $this->post(route('admin.hr.daily-reports.evaluations.correct.update', [
+            'employee' => $otherEmployee, 'evaluation' => $evaluation,
+        ]), ['reason' => 'Wrong employee attempt', 'communication' => 'Poor'])->assertNotFound();
+
+        $this->assertSame('Good', $evaluation->fresh()->communication);
+        $this->assertDatabaseCount('daily_performance_evaluation_corrections', 0);
+    }
+
+    public function test_staff_and_general_admin_cannot_open_or_submit_evaluation_corrections(): void
+    {
+        $staff = User::factory()->create(['role' => 'artsci_staff', 'status' => 'approved']);
+        $admin = User::factory()->create(['role' => 'admin', 'status' => 'approved']);
+        $employee = $this->employeeFor($staff);
+        $evaluation = DailyPerformanceEvaluation::create([
+            'employee_id' => $employee->id,
+            'evaluation_date' => now()->toDateString(),
+            'communication' => 'Good',
+            'evaluated_at' => now(),
+        ]);
+
+        foreach ([$staff, $admin] as $unauthorized) {
+            $this->actingAs($unauthorized)->get(route('admin.hr.daily-reports.evaluations.correct', [
+                'employee' => $employee, 'evaluation' => $evaluation,
+            ]))->assertForbidden();
+            $this->post(route('admin.hr.daily-reports.evaluations.correct.update', [
+                'employee' => $employee, 'evaluation' => $evaluation,
+            ]), ['reason' => 'Unauthorized attempt', 'communication' => 'Poor'])->assertForbidden();
+        }
+
+        $this->assertSame('Good', $evaluation->fresh()->communication);
+        $this->assertDatabaseCount('daily_performance_evaluation_corrections', 0);
+    }
+
+    public function test_failed_correction_rolls_back_evaluation_and_audit_history_together(): void
+    {
+        $hr = User::factory()->create(['role' => 'hr', 'status' => 'approved']);
+        $staff = User::factory()->create(['role' => 'artsci_staff', 'status' => 'approved']);
+        $employee = $this->employeeFor($staff);
+        $evaluation = DailyPerformanceEvaluation::create([
+            'employee_id' => $employee->id,
+            'evaluating_user_id' => $hr->id,
+            'evaluation_date' => now()->toDateString(),
+            'communication' => 'Good',
+            'evaluated_at' => now(),
+        ]);
+
+        \Illuminate\Support\Facades\Event::listen(
+            'eloquent.creating: '.DailyPerformanceEvaluationCorrection::class,
+            fn () => throw new \RuntimeException('Simulated audit insert failure.')
+        );
+        $this->withoutExceptionHandling();
+        try {
+            $this->actingAs($hr)->post(route('admin.hr.daily-reports.evaluations.correct.update', [
+                'employee' => $employee, 'evaluation' => $evaluation,
+            ]), ['reason' => 'Correcting the communication rating.', 'communication' => 'Excellent']);
+            $this->fail('Expected the audit write to fail.');
+        } catch (\RuntimeException $exception) {
+            $this->assertSame('Simulated audit insert failure.', $exception->getMessage());
+        }
+
+        $this->assertSame('Good', $evaluation->fresh()->communication);
+        $this->assertDatabaseCount('daily_performance_evaluation_corrections', 0);
     }
 }

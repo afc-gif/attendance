@@ -31,4 +31,9 @@ class DailyPerformanceEvaluation extends Model
     {
         return $this->belongsTo(DailyReport::class, 'daily_report_id');
     }
+
+    public function corrections()
+    {
+        return $this->hasMany(DailyPerformanceEvaluationCorrection::class, 'evaluation_id')->orderBy('corrected_at');
+    }
 }

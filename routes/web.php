@@ -166,9 +166,12 @@ Route::middleware(['auth'])->group(function () {
         Route::get('/analytics/employees/{employee}/export', [AnalyticsController::class, 'exportEmployee'])->name('analytics.employee.export');
         Route::get('/daily-reports', [DailyReportingController::class, 'index'])->name('daily-reports.index');
         Route::get('/daily-reports/history/{employee}', [DailyReportingController::class, 'history'])->name('daily-reports.history');
+        Route::get('/daily-reports/employees/{employee}/evaluations/{evaluation}/correct', [DailyReportingController::class, 'correctEvaluationForm'])->name('daily-reports.evaluations.correct');
+        Route::post('/daily-reports/employees/{employee}/evaluations/{evaluation}/correct', [DailyReportingController::class, 'correctEvaluation'])->name('daily-reports.evaluations.correct.update');
         Route::get('/daily-reports/report/{report}', [DailyReportingController::class, 'show'])->name('daily-reports.show');
         Route::post('/daily-reports/report/{report}/review', [DailyReportingController::class, 'review'])->name('daily-reports.review');
         Route::post('/daily-reports/excuse', [DailyReportingController::class, 'excuse'])->name('daily-reports.excuse');
+        Route::get('/daily-reports/evaluate/{employee}', [DailyReportingController::class, 'evaluationForm'])->name('daily-reports.evaluate.form');
         Route::post('/daily-reports/evaluate/{employee}', [DailyReportingController::class, 'evaluate'])->name('daily-reports.evaluate');
 
         Route::get('/employees', [EmployeeController::class, 'index'])->name('employees.index');
