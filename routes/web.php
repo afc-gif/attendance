@@ -195,9 +195,11 @@ Route::middleware(['auth'])->group(function () {
         Route::post('/departments', [OrganizationController::class, 'storeDepartment'])->name('departments.store');
         Route::put('/departments/{department}', [OrganizationController::class, 'updateDepartment'])->name('departments.update');
         Route::patch('/departments/{department}/toggle', [OrganizationController::class, 'toggleDepartment'])->name('departments.toggle');
+        Route::delete('/departments/{department}', [OrganizationController::class, 'destroyDepartment'])->name('departments.destroy');
         Route::post('/positions', [OrganizationController::class, 'storePosition'])->name('positions.store');
         Route::put('/positions/{position}', [OrganizationController::class, 'updatePosition'])->name('positions.update');
         Route::patch('/positions/{position}/toggle', [OrganizationController::class, 'togglePosition'])->name('positions.toggle');
+        Route::delete('/positions/{position}', [OrganizationController::class, 'destroyPosition'])->name('positions.destroy');
 
         Route::get('/employment', [EmploymentController::class, 'index'])->name('employment.index');
 

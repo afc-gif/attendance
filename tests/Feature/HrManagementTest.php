@@ -420,6 +420,129 @@ class HrManagementTest extends TestCase
             ->assertSee('option.dataset.company === company && option.dataset.departmentId === departmentId', false);
     }
 
+    public function test_hr_can_edit_department_and_position_details(): void
+    {
+        $hr = User::factory()->create(['role' => 'hr', 'status' => 'approved']);
+        $department = HrDepartment::create(['company' => 'ARTSCI', 'name' => 'Operatons', 'code' => 'OPS']);
+        $position = HrPosition::create([
+            'company' => 'ARTSCI', 'department_id' => $department->id, 'title' => 'Operatons Manager',
+        ]);
+
+        $this->actingAs($hr)->get(route('admin.hr.organization.index'))
+            ->assertOk()->assertSee('Edit department')->assertSee('Edit position');
+
+        $this->put(route('admin.hr.departments.update', $department), [
+            'company' => 'ARTSCI', 'name' => 'Operations', 'code' => 'OPER', 'description' => 'Corrected department name.',
+        ])->assertRedirect()->assertSessionHas('success');
+        $this->put(route('admin.hr.positions.update', $position), [
+            'company' => 'ARTSCI', 'department_id' => $department->id, 'title' => 'Operations Manager',
+            'description' => 'Corrected position title.',
+        ])->assertRedirect()->assertSessionHas('success');
+
+        $this->assertDatabaseHas('hr_departments', [
+            'id' => $department->id, 'name' => 'Operations', 'code' => 'OPER', 'description' => 'Corrected department name.',
+        ]);
+        $this->assertDatabaseHas('hr_positions', [
+            'id' => $position->id, 'title' => 'Operations Manager', 'department_id' => $department->id,
+            'description' => 'Corrected position title.',
+        ]);
+    }
+
+    public function test_organization_edits_preserve_company_department_consistency_and_hr_authorization(): void
+    {
+        $hr = User::factory()->create(['role' => 'hr', 'status' => 'approved']);
+        $admin = User::factory()->create(['role' => 'admin', 'status' => 'approved']);
+        $department = HrDepartment::create(['company' => 'ARTSCI', 'name' => 'Operations']);
+        $otherDepartment = HrDepartment::create(['company' => 'ARTSCI', 'name' => 'Finance']);
+        $afcDepartment = HrDepartment::create(['company' => 'AFC', 'name' => 'AFC Operations']);
+        $position = HrPosition::create([
+            'company' => 'ARTSCI', 'department_id' => $department->id, 'title' => 'Operations Manager',
+        ]);
+        $employee = Employee::create([
+            'employee_id' => 'ART-ORG-1', 'company' => 'ARTSCI', 'first_name' => 'Assigned', 'last_name' => 'Employee',
+            'department_id' => $department->id, 'position_id' => $position->id,
+            'employment_type' => 'full_time', 'employment_status' => 'active', 'confirmation_status' => 'confirmed',
+        ]);
+
+        $this->actingAs($hr)->put(route('admin.hr.departments.update', $department), [
+            'company' => 'AFC', 'name' => 'Moved department',
+        ])->assertSessionHasErrors('company');
+        $this->put(route('admin.hr.positions.update', $position), [
+            'company' => 'ARTSCI', 'department_id' => $otherDepartment->id, 'title' => 'Moved position',
+        ])->assertSessionHasErrors('department_id');
+        $this->put(route('admin.hr.positions.update', $position), [
+            'company' => 'AFC', 'department_id' => $afcDepartment->id, 'title' => 'Moved position',
+        ])->assertSessionHasErrors('department_id');
+
+        $this->assertSame('ARTSCI', $department->fresh()->company);
+        $this->assertSame('ARTSCI', $position->fresh()->company);
+        $this->assertSame($employee->id, $position->fresh()->employees()->firstOrFail()->id);
+
+        $this->actingAs($admin)->put(route('admin.hr.departments.update', $department), [
+            'company' => 'ARTSCI', 'name' => 'Unauthorized change',
+        ])->assertForbidden();
+        $this->put(route('admin.hr.positions.update', $position), [
+            'company' => 'ARTSCI', 'department_id' => $department->id, 'title' => 'Unauthorized change',
+        ])->assertForbidden();
+        $this->assertSame('Operations Manager', $position->fresh()->title);
+    }
+
+    public function test_hr_can_delete_unassigned_organization_records_and_gets_assignment_guidance_when_in_use(): void
+    {
+        $hr = User::factory()->create(['role' => 'hr', 'status' => 'approved']);
+        $department = HrDepartment::create(['company' => 'ARTSCI', 'name' => 'Customer Support']);
+        $otherDepartment = HrDepartment::create(['company' => 'ARTSCI', 'name' => 'Client Services']);
+        $position = HrPosition::create([
+            'company' => 'ARTSCI', 'department_id' => $department->id, 'title' => 'Support Officer',
+        ]);
+        $employee = Employee::create([
+            'employee_id' => 'ART-DELETE-1', 'company' => 'ARTSCI', 'first_name' => 'Assigned', 'last_name' => 'Staff',
+            'department_id' => $department->id, 'position_id' => $position->id,
+            'employment_type' => 'full_time', 'employment_status' => 'active', 'confirmation_status' => 'confirmed',
+        ]);
+
+        $this->actingAs($hr)->delete(route('admin.hr.departments.destroy', $department))
+            ->assertRedirect();
+        $this->get(route('admin.hr.organization.index'))
+            ->assertOk()
+            ->assertSee('This department is assigned to employees.')
+            ->assertSee('Assigned Staff')
+            ->assertSee($employee->employee_id)
+            ->assertSee(route('admin.hr.employees.edit', $employee), false)
+            ->assertSee('Support Officer');
+        $this->assertFalse($department->fresh()->trashed());
+
+        $this->delete(route('admin.hr.positions.destroy', $position))->assertRedirect();
+        $this->get(route('admin.hr.organization.index'))
+            ->assertOk()
+            ->assertSee('This position is assigned to employees.')
+            ->assertSee(route('admin.hr.employees.edit', $employee), false);
+        $this->assertFalse($position->fresh()->trashed());
+
+        $employee->update(['department_id' => $otherDepartment->id, 'position_id' => null]);
+        $position->update(['department_id' => $otherDepartment->id]);
+        $this->delete(route('admin.hr.positions.destroy', $position))->assertSessionHas('success');
+        $this->assertTrue(HrPosition::withTrashed()->findOrFail($position->id)->trashed());
+
+        $this->delete(route('admin.hr.departments.destroy', $department))->assertSessionHas('success');
+        $this->assertTrue(HrDepartment::withTrashed()->findOrFail($department->id)->trashed());
+    }
+
+    public function test_general_admin_cannot_delete_departments_or_positions(): void
+    {
+        $admin = User::factory()->create(['role' => 'admin', 'status' => 'approved']);
+        $department = HrDepartment::create(['company' => 'ARTSCI', 'name' => 'Protected Department']);
+        $position = HrPosition::create([
+            'company' => 'ARTSCI', 'department_id' => $department->id, 'title' => 'Protected Position',
+        ]);
+
+        $this->actingAs($admin)->delete(route('admin.hr.departments.destroy', $department))->assertForbidden();
+        $this->delete(route('admin.hr.positions.destroy', $position))->assertForbidden();
+
+        $this->assertFalse($department->fresh()->trashed());
+        $this->assertFalse($position->fresh()->trashed());
+    }
+
     public function test_document_upload_is_private_and_download_requires_hr_authorization(): void
     {
         Storage::fake('local');
