@@ -1,8 +1,12 @@
 @php($employee = $employee ?? null)
+@php($selectedCompany = old('company', $employee?->company))
+@php($selectedDepartment = old('department_id', $employee?->department_id))
+@php($selectedPosition = old('position_id', $employee?->position_id))
+@php($initialDepartmentPositions = $positions->filter(fn ($position) => $position->company === $selectedCompany && (string) $position->department_id === (string) $selectedDepartment))
 <div class="bg-white p-6 rounded-xl border border-slate-200 shadow-sm space-y-5">
     <h2 class="font-extrabold text-sm text-slate-800">Personal Information</h2>
     <div class="grid grid-cols-1 md:grid-cols-3 gap-4">
-        <label class="text-xs font-bold text-slate-600">Company *<select name="company" required class="mt-1 w-full px-3 py-2 border border-slate-300 rounded-lg"><option value="">Select</option>@foreach(['ARTSCI','AFC'] as $company)<option value="{{ $company }}" @selected(old('company', $employee?->company) === $company)> {{ $company }}</option>@endforeach</select></label>
+        <label class="text-xs font-bold text-slate-600">Company *<select id="employee-company" name="company" required class="mt-1 w-full px-3 py-2 border border-slate-300 rounded-lg"><option value="">Select</option>@foreach(['ARTSCI','AFC'] as $company)<option value="{{ $company }}" @selected($selectedCompany === $company)> {{ $company }}</option>@endforeach</select></label>
         <label class="text-xs font-bold text-slate-600">First name *<input name="first_name" required value="{{ old('first_name', $employee?->first_name) }}" class="mt-1 w-full px-3 py-2 border border-slate-300 rounded-lg"></label>
         <label class="text-xs font-bold text-slate-600">Middle name<input name="middle_name" value="{{ old('middle_name', $employee?->middle_name) }}" class="mt-1 w-full px-3 py-2 border border-slate-300 rounded-lg"></label>
         <label class="text-xs font-bold text-slate-600">Last name *<input name="last_name" required value="{{ old('last_name', $employee?->last_name) }}" class="mt-1 w-full px-3 py-2 border border-slate-300 rounded-lg"></label>
@@ -33,8 +37,24 @@
 <div class="bg-white p-6 rounded-xl border border-slate-200 shadow-sm space-y-5">
     <h2 class="font-extrabold text-sm text-slate-800">Employment Information</h2>
     <div class="grid grid-cols-1 md:grid-cols-3 gap-4">
-        <label class="text-xs font-bold text-slate-600">Department<select name="department_id" class="mt-1 w-full px-3 py-2 border border-slate-300 rounded-lg"><option value="">None</option>@foreach($departments as $department)<option value="{{ $department->id }}" @selected(old('department_id', $employee?->department_id) == $department->id)>{{ $department->company }} · {{ $department->name }}</option>@endforeach</select></label>
-        <label class="text-xs font-bold text-slate-600">Position<select name="position_id" class="mt-1 w-full px-3 py-2 border border-slate-300 rounded-lg"><option value="">None</option>@foreach($positions as $position)<option value="{{ $position->id }}" @selected(old('position_id', $employee?->position_id) == $position->id)>{{ $position->company }} · {{ $position->title }}</option>@endforeach</select></label>
+        <label class="text-xs font-bold text-slate-600">Department
+            <select id="employee-department" name="department_id" @disabled(! $selectedCompany) class="mt-1 w-full px-3 py-2 border border-slate-300 rounded-lg">
+                <option value="">None</option>
+                @foreach($departments as $department)
+                    <option value="{{ $department->id }}" data-company="{{ $department->company }}" @selected((string) $selectedDepartment === (string) $department->id) @if($selectedCompany && $selectedCompany !== $department->company) hidden disabled @endif>{{ $department->company }} · {{ $department->name }}</option>
+                @endforeach
+            </select>
+            <span id="employee-department-help" class="mt-1 block text-[10px] font-normal text-slate-400">{{ $selectedCompany ? 'Choose a department for this company.' : 'Select a company first.' }}</span>
+        </label>
+        <label class="text-xs font-bold text-slate-600">Position
+            <select id="employee-position" name="position_id" @disabled(! $selectedCompany || ! $selectedDepartment || $initialDepartmentPositions->isEmpty()) class="mt-1 w-full px-3 py-2 border border-slate-300 rounded-lg">
+                <option value="">None</option>
+                @foreach($positions as $position)
+                    <option value="{{ $position->id }}" data-company="{{ $position->company }}" data-department-id="{{ $position->department_id }}" @selected((string) $selectedPosition === (string) $position->id) @if(($selectedCompany && $selectedCompany !== $position->company) || ($selectedDepartment && (string) $selectedDepartment !== (string) $position->department_id)) hidden disabled @endif>{{ $position->company }} · {{ $position->title }}</option>
+                @endforeach
+            </select>
+            <span id="employee-position-help" class="mt-1 block text-[10px] font-normal text-slate-400">{{ ! $selectedDepartment ? 'Select a department first.' : ($initialDepartmentPositions->isEmpty() ? 'No positions available for this department.' : 'Choose a position for this department.') }}</span>
+        </label>
         <label class="text-xs font-bold text-slate-600">Reporting manager<select name="reporting_manager_id" class="mt-1 w-full px-3 py-2 border border-slate-300 rounded-lg"><option value="">None</option>@foreach($managers as $manager)<option value="{{ $manager->id }}" @selected(old('reporting_manager_id', $employee?->reporting_manager_id) == $manager->id)>{{ $manager->full_name }} ({{ $manager->employee_id }})</option>@endforeach</select></label>
         <label class="text-xs font-bold text-slate-600">Link existing login account (optional)
             <select name="user_id" class="mt-1 w-full px-3 py-2 border border-slate-300 rounded-lg">
@@ -63,6 +83,88 @@
         </label>
     </div>
 </div>
+
+<script>
+(() => {
+    const companySelect = document.getElementById('employee-company');
+    const departmentSelect = document.getElementById('employee-department');
+    const positionSelect = document.getElementById('employee-position');
+    const departmentHelp = document.getElementById('employee-department-help');
+    const positionHelp = document.getElementById('employee-position-help');
+
+    if (!companySelect || !departmentSelect || !positionSelect) return;
+
+    const departmentOptions = Array.from(departmentSelect.options).filter(option => option.dataset.company);
+    const positionOptions = Array.from(positionSelect.options).filter(option => option.dataset.company);
+
+    function filterDepartments(preferredDepartmentId = '') {
+        const company = companySelect.value;
+        const available = departmentOptions.filter(option => option.dataset.company === company);
+
+        departmentOptions.forEach(option => {
+            const visible = option.dataset.company === company;
+            option.hidden = !visible;
+            option.disabled = !visible;
+        });
+
+        departmentSelect.disabled = !company;
+        if (!company) {
+            departmentSelect.value = '';
+            departmentHelp.textContent = 'Select a company first.';
+        } else if (preferredDepartmentId && available.some(option => option.value === preferredDepartmentId)) {
+            departmentSelect.value = preferredDepartmentId;
+            departmentHelp.textContent = 'Choose a department for this company.';
+        } else {
+            departmentSelect.value = '';
+            departmentHelp.textContent = available.length ? 'Choose a department for this company.' : 'No departments available for this company.';
+        }
+    }
+
+    function filterPositions(preferredPositionId = '') {
+        const company = companySelect.value;
+        const departmentId = departmentSelect.value;
+        const available = positionOptions.filter(option =>
+            option.dataset.company === company && option.dataset.departmentId === departmentId
+        );
+
+        positionOptions.forEach(option => {
+            const visible = option.dataset.company === company && option.dataset.departmentId === departmentId;
+            option.hidden = !visible;
+            option.disabled = !visible;
+        });
+
+        positionSelect.disabled = !company || !departmentId || available.length === 0;
+        if (!departmentId) {
+            positionSelect.value = '';
+            positionHelp.textContent = 'Select a department first.';
+        } else if (available.length === 0) {
+            positionSelect.value = '';
+            positionHelp.textContent = 'No positions available for this department.';
+        } else {
+            if (preferredPositionId && available.some(option => option.value === preferredPositionId)) {
+                positionSelect.value = preferredPositionId;
+            } else if (!available.some(option => option.value === positionSelect.value)) {
+                positionSelect.value = '';
+            }
+            positionHelp.textContent = 'Choose a position for this department.';
+        }
+    }
+
+    companySelect.addEventListener('change', () => {
+        const previousDepartment = departmentSelect.value;
+        const previousPosition = positionSelect.value;
+        filterDepartments(previousDepartment);
+        filterPositions(previousPosition);
+    });
+
+    departmentSelect.addEventListener('change', () => filterPositions(''));
+
+    const initialDepartment = departmentSelect.value;
+    const initialPosition = positionSelect.value;
+    filterDepartments(initialDepartment);
+    filterPositions(initialPosition);
+})();
+</script>
 
 <div class="bg-white p-6 rounded-xl border border-slate-200 shadow-sm space-y-5">
     <h2 class="font-extrabold text-sm text-slate-800">Secure Documents</h2>

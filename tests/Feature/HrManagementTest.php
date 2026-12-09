@@ -361,6 +361,65 @@ class HrManagementTest extends TestCase
         ]);
     }
 
+    public function test_employee_form_filters_active_positions_by_selected_department_and_company(): void
+    {
+        $superAdmin = $this->superAdmin();
+        $artsciDepartment = HrDepartment::create(['company' => 'ARTSCI', 'name' => 'Operations', 'is_active' => true]);
+        $otherArtsciDepartment = HrDepartment::create(['company' => 'ARTSCI', 'name' => 'Finance', 'is_active' => true]);
+        $emptyDepartment = HrDepartment::create(['company' => 'ARTSCI', 'name' => 'Research', 'is_active' => true]);
+        $afcDepartment = HrDepartment::create(['company' => 'AFC', 'name' => 'AFC Operations', 'is_active' => true]);
+        $artsciPosition = HrPosition::create([
+            'company' => 'ARTSCI', 'department_id' => $artsciDepartment->id, 'title' => 'Operations Lead', 'is_active' => true,
+        ]);
+        HrPosition::create([
+            'company' => 'ARTSCI', 'department_id' => $otherArtsciDepartment->id, 'title' => 'Finance Analyst', 'is_active' => true,
+        ]);
+        HrPosition::create([
+            'company' => 'AFC', 'department_id' => $afcDepartment->id, 'title' => 'AFC Supervisor', 'is_active' => true,
+        ]);
+        HrPosition::create([
+            'company' => 'ARTSCI', 'department_id' => $artsciDepartment->id, 'title' => 'Inactive Position', 'is_active' => false,
+        ]);
+
+        $employee = Employee::create([
+            'employee_id' => 'ART-DROPDOWN-1', 'company' => 'ARTSCI', 'first_name' => 'Dropdown', 'last_name' => 'Employee',
+            'department_id' => $artsciDepartment->id, 'position_id' => $artsciPosition->id,
+            'employment_type' => 'full_time', 'employment_status' => 'active', 'confirmation_status' => 'confirmed',
+        ]);
+
+        $editResponse = $this->actingAs($superAdmin)->get(route('admin.hr.employees.edit', $employee));
+        $editResponse->assertOk()
+            ->assertSee('value="'.$artsciDepartment->id.'" data-company="ARTSCI" selected', false)
+            ->assertSee('data-company="ARTSCI" data-department-id="'.$artsciDepartment->id.'" selected', false)
+            ->assertSee('data-department-id="'.$otherArtsciDepartment->id.'"', false)
+            ->assertSee('data-company="AFC" data-department-id="'.$afcDepartment->id.'"', false)
+            ->assertSee('filterPositions(\'\')', false)
+            ->assertDontSee('Inactive Position');
+        $this->assertMatchesRegularExpression(
+            '/<option(?=[^>]*data-department-id="'.$otherArtsciDepartment->id.'")(?=[^>]*hidden)(?=[^>]*disabled)[^>]*>ARTSCI · Finance Analyst<\/option>/',
+            $editResponse->getContent()
+        );
+        $this->assertMatchesRegularExpression(
+            '/<option(?=[^>]*data-company="AFC")(?=[^>]*hidden)(?=[^>]*disabled)[^>]*>AFC · AFC Supervisor<\/option>/',
+            $editResponse->getContent()
+        );
+
+        $employeeWithoutPosition = Employee::create([
+            'employee_id' => 'ART-DROPDOWN-2', 'company' => 'ARTSCI', 'first_name' => 'No', 'last_name' => 'Position',
+            'department_id' => $emptyDepartment->id,
+            'employment_type' => 'full_time', 'employment_status' => 'active', 'confirmation_status' => 'confirmed',
+        ]);
+        $this->get(route('admin.hr.employees.edit', $employeeWithoutPosition))
+            ->assertOk()
+            ->assertSee('No positions available for this department.');
+
+        $this->get(route('admin.hr.employees.create'))
+            ->assertOk()
+            ->assertSee('Select a department first.')
+            ->assertSee('No positions available for this department.')
+            ->assertSee('option.dataset.company === company && option.dataset.departmentId === departmentId', false);
+    }
+
     public function test_document_upload_is_private_and_download_requires_hr_authorization(): void
     {
         Storage::fake('local');
