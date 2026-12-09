@@ -246,7 +246,7 @@ class AttendanceNetwork extends Model
 
             foreach ($ranges as $range) {
                 if ($range === '' || $range === '*') {
-                    return true;
+                    continue;
                 }
 
                 // Direct IP or CIDR match
@@ -275,6 +275,53 @@ class AttendanceNetwork extends Model
         }
 
         return false;
+    }
+
+    public static function isValidIpRangeList(?string $rangeList): bool
+    {
+        if (blank($rangeList)) {
+            return false;
+        }
+
+        foreach (explode(',', $rangeList) as $range) {
+            $range = trim($range);
+            if ($range === '' || $range === '*') {
+                return false;
+            }
+
+            if (filter_var($range, FILTER_VALIDATE_IP)) {
+                continue;
+            }
+
+            if (str_contains($range, '/')) {
+                [$address, $prefix] = explode('/', $range, 2);
+                $maxPrefix = filter_var($address, FILTER_VALIDATE_IP, FILTER_FLAG_IPV4) ? 32
+                    : (filter_var($address, FILTER_VALIDATE_IP, FILTER_FLAG_IPV6) ? 128 : -1);
+                if ($maxPrefix < 0 || ! ctype_digit($prefix) || (int) $prefix > $maxPrefix) {
+                    return false;
+                }
+
+                continue;
+            }
+
+            // Preserve the existing inline-hostname range format, but reject wildcards and malformed entries.
+            if (! self::isValidHostname($range)) {
+                return false;
+            }
+        }
+
+        return true;
+    }
+
+    public static function isValidHostname(?string $hostname): bool
+    {
+        if (blank($hostname)) {
+            return false;
+        }
+
+        $hostname = rtrim(trim($hostname), '.');
+
+        return $hostname !== '' && filter_var($hostname, FILTER_VALIDATE_DOMAIN, FILTER_FLAG_HOSTNAME) !== false;
     }
 
     /**

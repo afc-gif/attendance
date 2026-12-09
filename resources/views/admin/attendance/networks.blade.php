@@ -5,6 +5,18 @@
 @section('content')
 <div class="space-y-6">
 
+    @if($enabledNetworkCount === 0)
+        <div role="alert" class="rounded-xl border border-rose-300 bg-rose-50 p-4 text-rose-950">
+            <h2 class="text-sm font-extrabold">Attendance check-in and check-out are blocked</h2>
+            <p class="mt-1 text-xs">No enabled office networks are configured. Add and enable a valid static IP/CIDR range or DDNS hostname. An empty network list never authorizes attendance.</p>
+        </div>
+    @elseif($invalidEnabledNetworkCount > 0)
+        <div role="alert" class="rounded-xl border border-amber-300 bg-amber-50 p-4 text-amber-950">
+            <h2 class="text-sm font-extrabold">Review enabled network configuration</h2>
+            <p class="mt-1 text-xs">{{ $invalidEnabledNetworkCount }} enabled network record(s) have no valid IP/CIDR range or enabled DDNS hostname. These records do not authorize attendance.</p>
+        </div>
+    @endif
+
     <div class="flex items-center justify-between">
         <div>
             <h1 class="text-2xl font-extrabold text-slate-900">Approved Office Networks & DDNS</h1>
@@ -27,8 +39,8 @@
                         <span class="w-2.5 h-2.5 rounded-full {{ ($autoIpStatus === 'updated' || $autoIpStatus === 'unchanged') ? 'bg-emerald-400' : 'bg-amber-400' }} animate-pulse"></span>
                         <h3 class="font-extrabold text-xs text-slate-300 uppercase tracking-wider">Office Server Public IP (Auto-Updater)</h3>
                     </div>
-                    <span class="text-[10px] uppercase font-black px-2 py-0.5 rounded {{ $autoIpStatus === 'updated' ? 'bg-emerald-500/20 text-emerald-300' : ($autoIpStatus === 'unchanged' ? 'bg-indigo-500/20 text-indigo-300' : 'bg-slate-700 text-slate-300') }}">
-                        {{ $autoIpStatus === 'updated' ? 'Updated' : ($autoIpStatus === 'unchanged' ? 'Verified Active' : 'Scheduled (5m)') }}
+                    <span class="text-[10px] uppercase font-black px-2 py-0.5 rounded {{ in_array($autoIpStatus, ['updated', 'unchanged'], true) ? 'bg-emerald-500/20 text-emerald-300' : ($autoIpStatus === 'failed' ? 'bg-rose-500/20 text-rose-300' : 'bg-slate-700 text-slate-300') }}">
+                        {{ $autoIpStatus === 'updated' ? 'Updated' : ($autoIpStatus === 'unchanged' ? 'Verified Active' : ($autoIpStatus === 'failed' ? 'Update Failed' : 'Not Yet Verified')) }}
                     </span>
                 </div>
                 <div class="flex items-baseline gap-2 mb-1">
@@ -38,7 +50,7 @@
                     @endif
                 </div>
                 <p class="text-[11px] text-slate-400">
-                    Runs every 5 minutes on the Windows server. Updates the approved office network automatically when the router's public IP changes.
+                    Laravel schedules this command every 5 minutes. It updates the approved office network when the office's detected public IP changes.
                     @if($autoIpCheckedAt)
                         <span class="block mt-0.5 text-slate-500 text-[10px]">Last checked: {{ \Carbon\Carbon::parse($autoIpCheckedAt)->format('M j, Y g:i A') }} ({{ \Carbon\Carbon::parse($autoIpCheckedAt)->diffForHumans() }})</span>
                     @endif
@@ -49,7 +61,7 @@
             </div>
 
             <div class="mt-3 pt-3 border-t border-slate-800 flex items-center justify-between">
-                <span class="text-[10px] text-slate-500">Scheduler: <strong>Active (5-min cycle)</strong></span>
+                <span class="text-[10px] text-slate-500">Schedule: <strong>Every 5 minutes (Laravel scheduler)</strong></span>
                 <form method="POST" action="{{ route('admin.attendance.networks.auto-update-ip') }}" class="inline">
                     @csrf
                     <button type="submit" class="bg-indigo-600 hover:bg-indigo-500 active:scale-95 text-white font-bold text-[11px] py-1.5 px-3 rounded-lg shadow transition flex items-center gap-1.5">
@@ -220,7 +232,7 @@
                         </tr>
                     @empty
                         <tr>
-                            <td colspan="6" class="p-8 text-center text-slate-400 text-xs">No office networks configured. All IP addresses allowed by default until a network is added.</td>
+                            <td colspan="6" class="p-8 text-center text-rose-700 text-xs font-semibold">No office networks configured. Attendance check-in and check-out are blocked until an administrator enables a valid office network.</td>
                         </tr>
                     @endforelse
                 </tbody>

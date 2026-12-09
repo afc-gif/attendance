@@ -541,6 +541,17 @@ class AdminAttendanceController extends Controller
         $autoIpCheckedAt = AttendanceSetting::get('office_ip_last_checked_at');
         $autoIpChangedAt = AttendanceSetting::get('office_ip_last_changed_at');
         $autoIpError = AttendanceSetting::get('office_ip_last_error');
+        $enabledNetworkCount = $networks->where('enabled', true)->count();
+        $invalidEnabledNetworkCount = $networks->filter(function (AttendanceNetwork $network): bool {
+            if (! $network->enabled) {
+                return false;
+            }
+
+            $hasStaticRange = AttendanceNetwork::isValidIpRangeList($network->ip_range);
+            $hasDdnsRange = $network->ddns_enabled && AttendanceNetwork::isValidHostname($network->effective_hostname);
+
+            return ! $hasStaticRange && ! $hasDdnsRange;
+        })->count();
 
         return view('admin.attendance.networks', compact(
             'networks',
@@ -550,7 +561,9 @@ class AdminAttendanceController extends Controller
             'autoIpProvider',
             'autoIpCheckedAt',
             'autoIpChangedAt',
-            'autoIpError'
+            'autoIpError',
+            'enabledNetworkCount',
+            'invalidEnabledNetworkCount'
         ));
     }
 
@@ -559,8 +572,12 @@ class AdminAttendanceController extends Controller
         $this->authorizeAdmin();
 
         try {
-            Artisan::call('attendance:update-office-ip', ['--force' => true]);
+            $exitCode = Artisan::call('attendance:update-office-ip', ['--force' => true]);
             $output = trim(Artisan::output());
+
+            if ($exitCode !== 0) {
+                return back()->with('error', 'Office public IP auto-updater failed. Attendance remains restricted to successfully configured office networks. '.$output);
+            }
 
             return back()->with('success', "Office public IP auto-update completed: {$output}");
         } catch (\Throwable $e) {
@@ -614,13 +631,19 @@ class AdminAttendanceController extends Controller
         $ddnsHostname = trim($validated['ddns_hostname'] ?? '');
         $ddnsEnabled = $request->boolean('ddns_enabled');
 
-        if (empty($ipRange) && empty($ddnsHostname)) {
-            return back()->with('error', 'Please provide either a static IP/CIDR range or a Dynamic DNS (DDNS) hostname.');
+        if ($ipRange !== '' && ! AttendanceNetwork::isValidIpRangeList($ipRange)) {
+            return back()->withErrors(['ip_range' => 'Enter valid IP addresses, CIDR ranges, or hostnames. Wildcard ranges are not allowed.'])->withInput();
+        }
+        if ($ddnsEnabled && $ddnsHostname !== '' && ! AttendanceNetwork::isValidHostname($ddnsHostname)) {
+            return back()->withErrors(['ddns_hostname' => 'Enter a valid DDNS hostname.'])->withInput();
+        }
+        if ($ipRange === '' && (! $ddnsEnabled || ! AttendanceNetwork::isValidHostname($ddnsHostname))) {
+            return back()->withErrors(['ip_range' => 'Provide a valid static IP/CIDR range or enable DDNS with a valid hostname.'])->withInput();
         }
 
         $network = AttendanceNetwork::create([
             'name' => $validated['name'],
-            'ip_range' => $ipRange ?: '*',
+            'ip_range' => $ipRange ?: null,
             'ddns_hostname' => $ddnsHostname ?: null,
             'ddns_enabled' => $ddnsEnabled,
             'description' => $validated['description'] ?? null,
@@ -651,6 +674,16 @@ class AdminAttendanceController extends Controller
         $ipRange = trim($validated['ip_range'] ?? '');
         $ddnsHostname = trim($validated['ddns_hostname'] ?? '');
         $ddnsEnabled = $request->boolean('ddns_enabled');
+
+        if ($ipRange !== '' && ! AttendanceNetwork::isValidIpRangeList($ipRange)) {
+            return back()->withErrors(['ip_range' => 'Enter valid IP addresses, CIDR ranges, or hostnames. Wildcard ranges are not allowed.'])->withInput();
+        }
+        if ($ddnsEnabled && $ddnsHostname !== '' && ! AttendanceNetwork::isValidHostname($ddnsHostname)) {
+            return back()->withErrors(['ddns_hostname' => 'Enter a valid DDNS hostname.'])->withInput();
+        }
+        if ($ipRange === '' && (! $ddnsEnabled || ! AttendanceNetwork::isValidHostname($ddnsHostname))) {
+            return back()->withErrors(['ip_range' => 'Provide a valid static IP/CIDR range or enable DDNS with a valid hostname.'])->withInput();
+        }
 
         $network->update([
             'name' => $validated['name'],

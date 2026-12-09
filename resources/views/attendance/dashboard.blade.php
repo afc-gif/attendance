@@ -88,6 +88,13 @@
         </div>
     </div>
 
+    @if(! $isNetworkVerified)
+        <div role="alert" class="rounded-2xl border border-rose-200 bg-rose-50 p-4 text-rose-950">
+            <h3 class="text-xs font-extrabold">Office network verification failed</h3>
+            <p class="mt-1 text-[11px] leading-relaxed">{{ $networkVerificationMessage }} No attendance check-in or check-out can be recorded until verification succeeds.</p>
+        </div>
+    @endif
+
     <!-- Monthly Salary & Balance Widget -->
     @if(isset($payrollSummary))
     <div class="bg-gradient-to-r from-slate-900 to-indigo-950 text-white p-4 rounded-2xl shadow-sm flex items-center justify-between gap-3 min-w-0 overflow-hidden">

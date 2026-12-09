@@ -6,6 +6,7 @@ use App\Http\Controllers\Attendance\AttendanceController;
 use App\Models\AttendanceCredential;
 use App\Models\AttendanceNetwork;
 use App\Models\AttendanceRecord;
+use App\Models\AttendanceSetting;
 use App\Models\Employee;
 use App\Models\User;
 use App\Services\PublicIpService;
@@ -92,6 +93,191 @@ class DdnsAttendanceTest extends TestCase
         $net = AttendanceNetwork::first();
         $this->assertTrue($net->matchesIp('198.51.100.45'));
         $this->assertFalse($net->matchesIp('203.0.113.10'));
+    }
+
+    public function test_no_enabled_network_blocks_dashboard_checkin_and_checkout(): void
+    {
+        $staff = $this->createStaff();
+        $this->registerCredential($staff);
+
+        $this->actingAs($staff)->get(route('attendance.dashboard'))
+            ->assertOk()
+            ->assertSee('No enabled office networks are configured');
+
+        $checkIn = $this->postJson(route('attendance.check-in'))
+            ->assertForbidden()
+            ->assertJsonPath('success', false);
+        $this->assertStringContainsString('No enabled office networks', $checkIn->json('message'));
+
+        $record = AttendanceRecord::create([
+            'user_id' => $staff->id,
+            'attendance_date' => now()->toDateString(),
+            'check_in_at' => now()->subHours(2),
+            'status' => 'present',
+        ]);
+
+        $checkOut = $this->postJson(route('attendance.check-out'))->assertForbidden();
+        $this->assertStringContainsString('No enabled office networks', $checkOut->json('message'));
+        $this->assertNull($record->fresh()->check_out_at);
+    }
+
+    public function test_enabled_office_range_authorizes_checkin_and_checkout(): void
+    {
+        $staff = $this->createStaff();
+        $this->registerCredential($staff);
+        AttendanceNetwork::create([
+            'name' => 'Configured Office CIDR',
+            'ip_range' => '198.51.100.0/24',
+            'enabled' => true,
+        ]);
+
+        $this->actingAs($staff)->withServerVariables(['REMOTE_ADDR' => '198.51.100.45'])
+            ->postJson(route('attendance.check-in'))
+            ->assertOk()
+            ->assertJsonPath('success', true);
+
+        $this->actingAs($staff)->withServerVariables(['REMOTE_ADDR' => '198.51.100.46'])
+            ->postJson(route('attendance.check-out'))
+            ->assertOk()
+            ->assertJsonPath('success', true);
+    }
+
+    public function test_unapproved_network_denies_both_attendance_actions(): void
+    {
+        config(['attendance.office_lan_subnets' => []]);
+        $staff = $this->createStaff();
+        $this->registerCredential($staff);
+        AttendanceNetwork::create([
+            'name' => 'Authorized Office Range',
+            'ip_range' => '198.51.100.0/24',
+            'enabled' => true,
+        ]);
+        $this->actingAs($staff)->withServerVariables(['REMOTE_ADDR' => '203.0.113.45'])
+            ->postJson(route('attendance.check-in'))
+            ->assertForbidden();
+        $record = AttendanceRecord::create([
+            'user_id' => $staff->id,
+            'attendance_date' => now()->toDateString(),
+            'check_in_at' => now()->subHours(2),
+            'status' => 'present',
+        ]);
+        $this->actingAs($staff)->withServerVariables(['REMOTE_ADDR' => '203.0.113.45'])
+            ->postJson(route('attendance.check-out'))
+            ->assertForbidden();
+        $this->assertNull($record->fresh()->check_out_at);
+    }
+
+    public function test_failed_office_ip_update_does_not_authorize_when_no_network_is_configured(): void
+    {
+        $staff = $this->createStaff();
+        $this->registerCredential($staff);
+        $this->app->instance(PublicIpService::class, $this->mock(PublicIpService::class, function ($mock) {
+            $mock->shouldReceive('detectPublicIpWithDetails')->once()->andReturn([
+                'success' => false,
+                'ip' => null,
+                'provider' => null,
+                'latency_ms' => 0,
+                'error' => 'All IP providers unavailable.',
+            ]);
+        }));
+
+        $this->artisan('attendance:update-office-ip')
+            ->expectsOutputToContain('Failed to detect office public IP')
+            ->assertExitCode(1);
+        $this->assertDatabaseHas('attendance_settings', [
+            'key' => 'office_ip_update_status',
+            'value' => 'failed',
+        ]);
+
+        $this->actingAs($staff)->postJson(route('attendance.check-in'))
+            ->assertForbidden()
+            ->assertJsonPath('success', false);
+        $this->assertDatabaseMissing('attendance_records', ['user_id' => $staff->id]);
+    }
+
+    public function test_office_ip_update_with_missing_target_records_failure(): void
+    {
+        $this->mock(PublicIpService::class, function ($mock) {
+            $mock->shouldReceive('detectPublicIpWithDetails')->once()->andReturn([
+                'success' => true,
+                'ip' => '198.51.100.25',
+                'provider' => 'test-provider',
+                'latency_ms' => 1,
+                'error' => null,
+            ]);
+        });
+
+        $this->artisan('attendance:update-office-ip', ['--network' => '999999'])
+            ->expectsOutputToContain('No suitable AttendanceNetwork found to update')
+            ->assertExitCode(1);
+
+        $this->assertDatabaseHas('attendance_settings', [
+            'key' => 'office_ip_update_status',
+            'value' => 'failed',
+        ]);
+        $this->assertDatabaseHas('attendance_settings', [
+            'key' => 'office_ip_last_error',
+            'value' => 'No suitable AttendanceNetwork found to update.',
+        ]);
+    }
+
+    public function test_admin_network_page_warns_about_missing_configuration_and_updater_failure(): void
+    {
+        AttendanceSetting::set('office_ip_update_status', 'failed');
+        AttendanceSetting::set('office_ip_last_error', 'All IP providers unavailable.');
+        $admin = $this->createAdmin();
+
+        $this->actingAs($admin)->get(route('admin.attendance.networks'))
+            ->assertOk()
+            ->assertSee('Attendance check-in and check-out are blocked')
+            ->assertSee('Update Failed')
+            ->assertSee('All IP providers unavailable.');
+    }
+
+    public function test_admin_manual_ip_update_reports_command_failure(): void
+    {
+        $this->mock(PublicIpService::class, function ($mock) {
+            $mock->shouldReceive('detectPublicIpWithDetails')->once()->andReturn([
+                'success' => false,
+                'ip' => null,
+                'provider' => null,
+                'latency_ms' => 0,
+                'error' => 'All IP providers unavailable.',
+            ]);
+        });
+
+        $this->actingAs($this->createAdmin())
+            ->post(route('admin.attendance.networks.auto-update-ip'))
+            ->assertRedirect()
+            ->assertSessionHas('error');
+    }
+
+    public function test_wildcard_and_invalid_network_ranges_never_authorize_and_admin_cannot_save_wildcard(): void
+    {
+        config(['attendance.office_lan_subnets' => []]);
+        $staff = $this->createStaff();
+        $this->registerCredential($staff);
+
+        foreach (['*', 'not-a-cidr/999'] as $range) {
+            AttendanceNetwork::create([
+                'name' => 'Invalid '.$range,
+                'ip_range' => $range,
+                'enabled' => true,
+            ]);
+        }
+
+        $this->actingAs($staff)->withServerVariables(['REMOTE_ADDR' => '203.0.113.99'])
+            ->postJson(route('attendance.check-in'))
+            ->assertForbidden();
+        $this->assertFalse(AttendanceNetwork::isValidIpRangeList('*'));
+        $this->assertFalse(AttendanceNetwork::isValidIpRangeList('not-a-cidr/999'));
+
+        $admin = $this->createAdmin();
+        $this->actingAs($admin)->post(route('admin.attendance.networks.store'), [
+            'name' => 'Wildcard',
+            'ip_range' => '*',
+            'enabled' => 1,
+        ])->assertSessionHasErrors('ip_range');
     }
 
     /** 2. DDNS resolved IP allows attendance checkin */

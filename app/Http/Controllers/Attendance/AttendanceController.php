@@ -82,24 +82,11 @@ class AttendanceController extends Controller
 
         $activeCredential = $user->activeAttendanceCredential;
 
-        // Network verification
         $clientIp = self::resolveClientIp($request);
-        $enabledNetworks = AttendanceNetwork::where('enabled', true)->get();
-
-        $isNetworkVerified = false;
-        $matchedNetwork = null;
-
-        if ($enabledNetworks->isEmpty()) {
-            $isNetworkVerified = true;
-        } else {
-            foreach ($enabledNetworks as $network) {
-                if ($network->matchesIp($clientIp)) {
-                    $isNetworkVerified = true;
-                    $matchedNetwork = $network;
-                    break;
-                }
-            }
-        }
+        $networkStatus = $this->verifyOfficeNetwork($clientIp);
+        $isNetworkVerified = $networkStatus['verified'];
+        $matchedNetwork = $networkStatus['matched'];
+        $networkVerificationMessage = $networkStatus['message'];
 
         if ($record) {
             $this->syncRecordStatusWithTimezone($record);
@@ -125,6 +112,7 @@ class AttendanceController extends Controller
                 'isNetworkVerified',
                 'matchedNetwork',
                 'clientIp',
+                'networkVerificationMessage',
                 'attendanceEnabled',
                 'expectedArrival',
                 'checkInStart',
@@ -175,6 +163,31 @@ class AttendanceController extends Controller
             ->first();
     }
 
+    /** @return array{verified: bool, matched: ?AttendanceNetwork, message: ?string} */
+    private function verifyOfficeNetwork(string $clientIp): array
+    {
+        $enabledNetworks = AttendanceNetwork::query()->where('enabled', true)->get();
+        if ($enabledNetworks->isEmpty()) {
+            return [
+                'verified' => false,
+                'matched' => null,
+                'message' => 'No enabled office networks are configured. Check-in and check-out are blocked until an administrator configures an office network.',
+            ];
+        }
+
+        foreach ($enabledNetworks as $network) {
+            if ($network->matchesIp($clientIp)) {
+                return ['verified' => true, 'matched' => $network, 'message' => null];
+            }
+        }
+
+        return [
+            'verified' => false,
+            'matched' => null,
+            'message' => 'This device is not on an approved office network. Contact an administrator if you believe this is an error.',
+        ];
+    }
+
     public function checkIn(Request $request)
     {
         /** @var User $user */
@@ -203,33 +216,20 @@ class AttendanceController extends Controller
             ], 422);
         }
 
-        // 3. Network verification
         $clientIp = self::resolveClientIp($request);
-        $enabledNetworks = AttendanceNetwork::where('enabled', true)->get();
-        $isNetworkVerified = false;
+        $networkStatus = $this->verifyOfficeNetwork($clientIp);
 
-        if ($enabledNetworks->isEmpty()) {
-            $isNetworkVerified = true;
-        } else {
-            foreach ($enabledNetworks as $network) {
-                if ($network->matchesIp($clientIp)) {
-                    $isNetworkVerified = true;
-                    break;
-                }
-            }
-        }
-
-        if (! $isNetworkVerified) {
+        if (! $networkStatus['verified']) {
             AttendanceAuditLog::logEvent(
                 eventType: 'failed_network_verification',
                 actor: $user,
                 affectedUser: $user,
-                reason: 'Check-in attempt from unapproved network IP: '.$clientIp
+                reason: 'Check-in attempt failed office-network verification: '.$clientIp.' · '.$networkStatus['message']
             );
 
             return response()->json([
                 'success' => false,
-                'message' => 'Check-in failed. Request must originate from an approved office network (Your IP: '.$clientIp.').',
+                'message' => 'Check-in failed. '.$networkStatus['message'].' (Your IP: '.$clientIp.').',
             ], 403);
         }
 
@@ -317,33 +317,20 @@ class AttendanceController extends Controller
             ], 422);
         }
 
-        // Network verification
         $clientIp = self::resolveClientIp($request);
-        $enabledNetworks = AttendanceNetwork::where('enabled', true)->get();
-        $isNetworkVerified = false;
+        $networkStatus = $this->verifyOfficeNetwork($clientIp);
 
-        if ($enabledNetworks->isEmpty()) {
-            $isNetworkVerified = true;
-        } else {
-            foreach ($enabledNetworks as $network) {
-                if ($network->matchesIp($clientIp)) {
-                    $isNetworkVerified = true;
-                    break;
-                }
-            }
-        }
-
-        if (! $isNetworkVerified) {
+        if (! $networkStatus['verified']) {
             AttendanceAuditLog::logEvent(
                 eventType: 'failed_network_verification',
                 actor: $user,
                 affectedUser: $user,
-                reason: 'Check-out attempt from unapproved network IP: '.$clientIp
+                reason: 'Check-out attempt failed office-network verification: '.$clientIp.' · '.$networkStatus['message']
             );
 
             return response()->json([
                 'success' => false,
-                'message' => 'Check-out failed. Request must originate from an approved office network (Your IP: '.$clientIp.').',
+                'message' => 'Check-out failed. '.$networkStatus['message'].' (Your IP: '.$clientIp.').',
             ], 403);
         }
 

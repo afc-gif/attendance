@@ -28,10 +28,7 @@ class UpdateOfficePublicIpCommand extends Command
         if (!$details['success'] || empty($details['ip'])) {
             $errorMsg = $details['error'] ?? 'Unknown network detection error';
             $this->error("Failed to detect office public IP: {$errorMsg}");
-
-            AttendanceSetting::set('office_ip_update_status', 'failed');
-            AttendanceSetting::set('office_ip_last_error', $errorMsg);
-            AttendanceSetting::set('office_ip_last_checked_at', now()->toIso8601String());
+            $this->recordFailure($errorMsg);
 
             return Command::FAILURE;
         }
@@ -52,7 +49,10 @@ class UpdateOfficePublicIpCommand extends Command
         $network = $this->resolveTargetNetwork();
 
         if (!$network) {
-            $this->error('No suitable AttendanceNetwork found to update.');
+            $errorMsg = 'No suitable AttendanceNetwork found to update.';
+            $this->error($errorMsg);
+            $this->recordFailure($errorMsg);
+
             return Command::FAILURE;
         }
 
@@ -113,6 +113,13 @@ class UpdateOfficePublicIpCommand extends Command
         $this->info("Successfully updated Network [{$network->id}] '{$network->name}' to {$newIpRange}");
 
         return Command::SUCCESS;
+    }
+
+    private function recordFailure(string $error): void
+    {
+        AttendanceSetting::set('office_ip_update_status', 'failed');
+        AttendanceSetting::set('office_ip_last_error', $error);
+        AttendanceSetting::set('office_ip_last_checked_at', now()->toIso8601String());
     }
 
     /**
