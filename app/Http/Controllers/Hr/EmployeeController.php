@@ -377,6 +377,39 @@ class EmployeeController extends Controller
             }
         }
 
+        if (! empty($validated['department_id'])) {
+            $department = HrDepartment::query()->findOrFail($validated['department_id']);
+            if ($department->company !== $validated['company']) {
+                throw ValidationException::withMessages([
+                    'department_id' => 'Select a department belonging to the employee company.',
+                ]);
+            }
+        }
+
+        if (! empty($validated['position_id'])) {
+            $position = HrPosition::query()->findOrFail($validated['position_id']);
+            if ($position->company !== $validated['company']) {
+                throw ValidationException::withMessages([
+                    'position_id' => 'Select a position belonging to the employee company.',
+                ]);
+            }
+            if (! empty($validated['department_id'])
+                && $position->department_id !== (int) $validated['department_id']) {
+                throw ValidationException::withMessages([
+                    'position_id' => 'Select a position belonging to the selected department.',
+                ]);
+            }
+        }
+
+        if (! empty($validated['reporting_manager_id'])) {
+            $manager = Employee::query()->findOrFail($validated['reporting_manager_id']);
+            if ($manager->company !== $validated['company']) {
+                throw ValidationException::withMessages([
+                    'reporting_manager_id' => 'Select a reporting manager belonging to the employee company.',
+                ]);
+            }
+        }
+
         return $validated;
     }
 

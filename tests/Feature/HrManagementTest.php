@@ -82,6 +82,46 @@ class HrManagementTest extends TestCase
             ->assertOk();
     }
 
+    public function test_hr_employee_profile_links_to_related_reporting_attendance_tasks_and_analytics(): void
+    {
+        $hr = User::factory()->create(['role' => 'hr', 'status' => 'approved']);
+        $staff = User::factory()->create(['role' => 'artsci_staff', 'status' => 'approved']);
+        $employee = Employee::create([
+            'user_id' => $staff->id,
+            'employee_id' => 'ART-INT-0001',
+            'company' => 'ARTSCI',
+            'first_name' => 'Workflow',
+            'last_name' => 'Employee',
+            'employment_type' => 'full_time',
+            'employment_status' => 'active',
+            'confirmation_status' => 'confirmed',
+            'daily_reporting_required' => true,
+        ]);
+
+        $this->actingAs($hr)
+            ->get(route('admin.hr.employees.show', $employee))
+            ->assertOk()
+            ->assertSee(route('admin.hr.daily-reports.history', $employee), false)
+            ->assertSee(route('admin.attendance.user-history', $staff), false)
+            ->assertSee(route('admin.task-management.index', ['employee_id' => $employee->id]), false)
+            ->assertSee(e(route('admin.hr.analytics.employee', [
+                'employee' => $employee,
+                'company' => 'ARTSCI',
+                'period' => 'weekly',
+                'date' => now(config('app.timezone'))->toDateString(),
+            ])), false);
+
+        $this->get(route('admin.hr.daily-reports.history', $employee))->assertOk();
+        $this->get(route('admin.attendance.user-history', $staff))->assertOk();
+        $this->get(route('admin.task-management.index', ['employee_id' => $employee->id]))->assertOk();
+        $this->get(route('admin.hr.analytics.employee', [
+            'employee' => $employee,
+            'company' => 'ARTSCI',
+            'period' => 'weekly',
+            'date' => now(config('app.timezone'))->toDateString(),
+        ]))->assertOk();
+    }
+
     public function test_hr_role_login_redirects_directly_to_hr_panel(): void
     {
         /** @var User $hr */
@@ -201,6 +241,46 @@ class HrManagementTest extends TestCase
             $this->assertSame($company, $employee->company);
             $this->assertMatchesRegularExpression('/^'.$prefix.'-[1-9]\d{5}$/', $employee->employee_id);
         }
+    }
+
+    public function test_employee_company_references_cannot_cross_company_boundaries(): void
+    {
+        $hr = User::factory()->create(['role' => 'hr', 'status' => 'approved']);
+        $artsciDepartment = HrDepartment::create(['company' => 'ARTSCI', 'name' => 'ARTSCI Department']);
+        $afcDepartment = HrDepartment::create(['company' => 'AFC', 'name' => 'AFC Department']);
+        $artsciPosition = HrPosition::create([
+            'company' => 'ARTSCI', 'department_id' => $artsciDepartment->id, 'title' => 'ARTSCI Role',
+        ]);
+        $afcPosition = HrPosition::create([
+            'company' => 'AFC', 'department_id' => $afcDepartment->id, 'title' => 'AFC Role',
+        ]);
+        $afcManager = Employee::create([
+            'employee_id' => 'AFC-MANAGER-1', 'company' => 'AFC', 'first_name' => 'Afc', 'last_name' => 'Manager',
+            'employment_type' => 'full_time', 'employment_status' => 'active', 'confirmation_status' => 'confirmed',
+        ]);
+        $validEmployee = [
+            'company' => 'ARTSCI', 'first_name' => 'Boundary', 'last_name' => 'Check',
+            'employment_type' => 'full_time', 'employment_status' => 'active', 'confirmation_status' => 'confirmed',
+        ];
+
+        $this->actingAs($hr)->post(route('admin.hr.employees.store'), [
+            ...$validEmployee, 'department_id' => $afcDepartment->id,
+        ])->assertSessionHasErrors('department_id');
+
+        $this->post(route('admin.hr.employees.store'), [
+            ...$validEmployee, 'position_id' => $afcPosition->id,
+        ])->assertSessionHasErrors('position_id');
+
+        $this->post(route('admin.hr.employees.store'), [
+            ...$validEmployee, 'department_id' => $artsciDepartment->id, 'position_id' => $afcPosition->id,
+        ])->assertSessionHasErrors('position_id');
+
+        $this->post(route('admin.hr.employees.store'), [
+            ...$validEmployee, 'reporting_manager_id' => $afcManager->id,
+        ])->assertSessionHasErrors('reporting_manager_id');
+
+        $this->assertDatabaseCount('employees', 1);
+        $this->assertDatabaseMissing('employees', ['first_name' => 'Boundary']);
     }
 
     public function test_hr_employee_id_creates_a_pending_account_without_email_invitation(): void

@@ -9,6 +9,7 @@ use App\Http\Controllers\Attendance\UserManagementController;
 use App\Http\Controllers\Auth\AuthController;
 use App\Http\Controllers\Auth\StaffPasskeyController;
 use App\Http\Controllers\Hr\DashboardController;
+use App\Http\Controllers\Hr\AnalyticsController;
 use App\Http\Controllers\Hr\DocumentController;
 use App\Http\Controllers\Hr\EmployeeController;
 use App\Http\Controllers\Hr\EmploymentController;
@@ -159,6 +160,10 @@ Route::middleware(['auth'])->group(function () {
     // HR Management - server-side restricted to HR and Super Admin.
     Route::middleware('hr_access')->prefix('admin/hr')->name('admin.hr.')->group(function () {
         Route::get('/', [DashboardController::class, 'index'])->name('dashboard');
+        Route::get('/analytics', [AnalyticsController::class, 'index'])->name('analytics.index');
+        Route::get('/analytics/export', [AnalyticsController::class, 'export'])->name('analytics.export');
+        Route::get('/analytics/employees/{employee}', [AnalyticsController::class, 'employee'])->name('analytics.employee');
+        Route::get('/analytics/employees/{employee}/export', [AnalyticsController::class, 'exportEmployee'])->name('analytics.employee.export');
         Route::get('/daily-reports', [DailyReportingController::class, 'index'])->name('daily-reports.index');
         Route::get('/daily-reports/history/{employee}', [DailyReportingController::class, 'history'])->name('daily-reports.history');
         Route::get('/daily-reports/report/{report}', [DailyReportingController::class, 'show'])->name('daily-reports.show');

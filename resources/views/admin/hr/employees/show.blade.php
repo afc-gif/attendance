@@ -13,6 +13,22 @@
             <form method="POST" action="{{ route('admin.hr.employees.destroy', $employee) }}" onsubmit="return confirm('Deactivate this employee record?')">@csrf @method('DELETE')<button class="px-4 py-2.5 rounded-xl bg-rose-600 text-white text-xs font-bold">Deactivate</button></form>
         </div>
     </div>
+    <section class="rounded-xl border border-indigo-100 bg-indigo-50/60 p-4 md:p-5">
+        <div class="mb-3">
+            <h2 class="text-sm font-extrabold text-slate-900">Work history &amp; analytics</h2>
+            <p class="mt-1 text-xs text-slate-600">Open this employee’s reporting, attendance, task and evaluation records.</p>
+        </div>
+        <div class="grid grid-cols-1 gap-2 sm:grid-cols-2 xl:grid-cols-4">
+            <a href="{{ route('admin.hr.daily-reports.history', $employee) }}" class="rounded-lg border border-slate-200 bg-white px-3 py-3 text-xs font-bold text-indigo-700 hover:bg-indigo-50">Reporting &amp; evaluations</a>
+            @if($employee->user)
+                <a href="{{ route('admin.attendance.user-history', $employee->user) }}" class="rounded-lg border border-slate-200 bg-white px-3 py-3 text-xs font-bold text-indigo-700 hover:bg-indigo-50">Attendance history</a>
+            @else
+                <span class="rounded-lg border border-slate-200 bg-white px-3 py-3 text-xs text-slate-500">Attendance history unavailable · no linked user account</span>
+            @endif
+            <a href="{{ route('admin.task-management.index', ['employee_id' => $employee->id]) }}" class="rounded-lg border border-slate-200 bg-white px-3 py-3 text-xs font-bold text-indigo-700 hover:bg-indigo-50">Task history</a>
+            <a href="{{ route('admin.hr.analytics.employee', ['employee' => $employee, 'company' => $employee->company, 'period' => 'weekly', 'date' => now(config('app.timezone'))->toDateString()]) }}" class="rounded-lg border border-slate-200 bg-white px-3 py-3 text-xs font-bold text-indigo-700 hover:bg-indigo-50">Individual analytics</a>
+        </div>
+    </section>
     <div class="grid grid-cols-1 lg:grid-cols-3 gap-6">
         <div class="lg:col-span-2 space-y-6">
             <div class="bg-white p-6 rounded-xl border border-slate-200 shadow-sm">
