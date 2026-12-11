@@ -41,7 +41,7 @@
             <select id="employee-department" name="department_id" @disabled(! $selectedCompany) class="mt-1 w-full px-3 py-2 border border-slate-300 rounded-lg">
                 <option value="">None</option>
                 @foreach($departments as $department)
-                    <option value="{{ $department->id }}" data-company="{{ $department->company }}" @selected((string) $selectedDepartment === (string) $department->id) @if($selectedCompany && $selectedCompany !== $department->company) hidden disabled @endif>{{ $department->company }} · {{ $department->name }}</option>
+                    <option value="{{ $department->id }}" data-company="{{ $department->company }}" @selected((string) $selectedDepartment === (string) $department->id)>{{ $department->company }} · {{ $department->name }}</option>
                 @endforeach
             </select>
             <span id="employee-department-help" class="mt-1 block text-[10px] font-normal text-slate-400">{{ $selectedCompany ? 'Choose a department for this company.' : 'Select a company first.' }}</span>
@@ -97,19 +97,15 @@
     const departmentOptions = Array.from(departmentSelect.options).filter(option => option.dataset.company);
     const positionOptions = Array.from(positionSelect.options).filter(option => option.dataset.company);
 
-    function filterDepartments(preferredDepartmentId = '') {
+    function renderDepartments(preferredDepartmentId = '') {
         const company = companySelect.value;
         const available = departmentOptions.filter(option => option.dataset.company === company);
-
-        departmentOptions.forEach(option => {
-            const visible = option.dataset.company === company;
-            option.hidden = !visible;
-            option.disabled = !visible;
-        });
+        const choices = [new Option('None', '')];
+        available.forEach(option => choices.push(new Option(option.textContent.trim(), option.value)));
+        departmentSelect.replaceChildren(...choices);
 
         departmentSelect.disabled = !company;
         if (!company) {
-            departmentSelect.value = '';
             departmentHelp.textContent = 'Select a company first.';
         } else if (preferredDepartmentId && available.some(option => option.value === preferredDepartmentId)) {
             departmentSelect.value = preferredDepartmentId;
@@ -120,49 +116,41 @@
         }
     }
 
-    function filterPositions(preferredPositionId = '') {
+    function renderPositions(preferredPositionId = '') {
         const company = companySelect.value;
         const departmentId = departmentSelect.value;
         const available = positionOptions.filter(option =>
             option.dataset.company === company && option.dataset.departmentId === departmentId
         );
-
-        positionOptions.forEach(option => {
-            const visible = option.dataset.company === company && option.dataset.departmentId === departmentId;
-            option.hidden = !visible;
-            option.disabled = !visible;
-        });
+        const choices = [new Option('None', '')];
+        available.forEach(option => choices.push(new Option(option.textContent.trim(), option.value)));
+        positionSelect.replaceChildren(...choices);
 
         positionSelect.disabled = !company || !departmentId || available.length === 0;
         if (!departmentId) {
-            positionSelect.value = '';
             positionHelp.textContent = 'Select a department first.';
         } else if (available.length === 0) {
-            positionSelect.value = '';
             positionHelp.textContent = 'No positions available for this department.';
         } else {
             if (preferredPositionId && available.some(option => option.value === preferredPositionId)) {
                 positionSelect.value = preferredPositionId;
-            } else if (!available.some(option => option.value === positionSelect.value)) {
-                positionSelect.value = '';
             }
             positionHelp.textContent = 'Choose a position for this department.';
         }
     }
 
     companySelect.addEventListener('change', () => {
-        const previousDepartment = departmentSelect.value;
-        const previousPosition = positionSelect.value;
-        filterDepartments(previousDepartment);
-        filterPositions(previousPosition);
+        // A department or position belongs to one company; clear both when the company changes.
+        renderDepartments('');
+        renderPositions('');
     });
 
-    departmentSelect.addEventListener('change', () => filterPositions(''));
+    departmentSelect.addEventListener('change', () => renderPositions(''));
 
     const initialDepartment = departmentSelect.value;
     const initialPosition = positionSelect.value;
-    filterDepartments(initialDepartment);
-    filterPositions(initialPosition);
+    renderDepartments(initialDepartment);
+    renderPositions(initialPosition);
 })();
 </script>
 

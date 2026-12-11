@@ -393,14 +393,11 @@ class HrManagementTest extends TestCase
             ->assertSee('data-company="ARTSCI" data-department-id="'.$artsciDepartment->id.'" selected', false)
             ->assertSee('data-department-id="'.$otherArtsciDepartment->id.'"', false)
             ->assertSee('data-company="AFC" data-department-id="'.$afcDepartment->id.'"', false)
-            ->assertSee('filterPositions(\'\')', false)
+            ->assertSee('renderDepartments(\'\')', false)
+            ->assertSee('renderPositions(\'\')', false)
             ->assertDontSee('Inactive Position');
-        $this->assertMatchesRegularExpression(
-            '/<option(?=[^>]*data-department-id="'.$otherArtsciDepartment->id.'")(?=[^>]*hidden)(?=[^>]*disabled)[^>]*>ARTSCI · Finance Analyst<\/option>/',
-            $editResponse->getContent()
-        );
-        $this->assertMatchesRegularExpression(
-            '/<option(?=[^>]*data-company="AFC")(?=[^>]*hidden)(?=[^>]*disabled)[^>]*>AFC · AFC Supervisor<\/option>/',
+        $this->assertStringContainsString(
+            'option.dataset.company === company && option.dataset.departmentId === departmentId',
             $editResponse->getContent()
         );
 
