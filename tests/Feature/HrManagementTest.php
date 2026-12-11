@@ -470,6 +470,43 @@ class HrManagementTest extends TestCase
         $this->assertDatabaseCount('hr_departments', 3);
     }
 
+    public function test_hr_can_create_positions_per_company_and_invalid_or_duplicate_submissions_are_validation_errors(): void
+    {
+        $hr = User::factory()->create(['role' => 'hr', 'status' => 'approved']);
+        $artsciDepartment = HrDepartment::create(['company' => 'ARTSCI', 'name' => 'Administration']);
+        $afcDepartment = HrDepartment::create(['company' => 'AFC', 'name' => 'Administration']);
+
+        $this->actingAs($hr)->post(route('admin.hr.positions.store'), [
+            'company' => 'ARTSCI', 'department_id' => $artsciDepartment->id, 'title' => 'Administrator',
+        ])->assertRedirect()->assertSessionHas('success');
+
+        $this->post(route('admin.hr.positions.store'), [
+            'company' => 'AFC', 'department_id' => $afcDepartment->id, 'title' => 'Administrator',
+        ])->assertRedirect()->assertSessionHas('success');
+
+        $this->post(route('admin.hr.positions.store'), [
+            'company' => 'AFC', 'department_id' => $afcDepartment->id, 'title' => 'Administrator',
+        ])->assertSessionHasErrors('title');
+
+        $this->post(route('admin.hr.positions.store'), [
+            'company' => 'AFC', 'department_id' => $artsciDepartment->id, 'title' => 'AFC Finance Officer',
+        ])->assertSessionHasErrors('department_id');
+
+        $this->assertDatabaseCount('hr_positions', 2);
+        $this->assertDatabaseHas('hr_positions', [
+            'company' => 'ARTSCI', 'department_id' => $artsciDepartment->id, 'title' => 'Administrator',
+        ]);
+        $this->assertDatabaseHas('hr_positions', [
+            'company' => 'AFC', 'department_id' => $afcDepartment->id, 'title' => 'Administrator',
+        ]);
+
+        $this->get(route('admin.hr.organization.index'))
+            ->assertOk()
+            ->assertSee('position-create-form')
+            ->assertSee('position-company')
+            ->assertSee('position-department');
+    }
+
     public function test_organization_edits_preserve_company_department_consistency_and_hr_authorization(): void
     {
         $hr = User::factory()->create(['role' => 'hr', 'status' => 'approved']);

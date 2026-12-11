@@ -62,10 +62,10 @@
 
         <section class="rounded-xl border border-slate-200 bg-white p-5 shadow-sm">
             <h2 class="mb-4 text-sm font-extrabold">Positions</h2>
-            <form method="POST" action="{{ route('admin.hr.positions.store') }}" class="mb-5 grid grid-cols-1 gap-3 sm:grid-cols-2">@csrf
-                <select name="company" required class="rounded-lg border border-slate-300 px-3 py-2 text-xs"><option value="ARTSCI">ARTSCI</option><option value="AFC">AFC</option></select>
-                <select name="department_id" class="rounded-lg border border-slate-300 px-3 py-2 text-xs"><option value="">No department</option>@foreach($departments as $department)<option value="{{ $department->id }}">{{ $department->company }} · {{ $department->name }}</option>@endforeach</select>
-                <input name="title" required placeholder="Position title" class="rounded-lg border border-slate-300 px-3 py-2 text-xs">
+            <form method="POST" action="{{ route('admin.hr.positions.store') }}" class="position-create-form mb-5 grid grid-cols-1 gap-3 sm:grid-cols-2">@csrf
+                <select name="company" required class="position-company rounded-lg border border-slate-300 px-3 py-2 text-xs"><option value="ARTSCI" @selected(old('company') === 'ARTSCI')>ARTSCI</option><option value="AFC" @selected(old('company') === 'AFC')>AFC</option></select>
+                <select name="department_id" class="position-department rounded-lg border border-slate-300 px-3 py-2 text-xs"><option value="">No department</option>@foreach($departments as $department)<option value="{{ $department->id }}" data-company="{{ $department->company }}" @selected((string) old('department_id') === (string) $department->id) @if(old('company', 'ARTSCI') !== $department->company) hidden disabled @endif>{{ $department->company }} · {{ $department->name }}</option>@endforeach</select>
+                <input name="title" required value="{{ old('title') }}" placeholder="Position title" class="rounded-lg border border-slate-300 px-3 py-2 text-xs">
                 <button class="rounded-lg bg-indigo-600 text-xs font-bold text-white">Add Position</button>
             </form>
             <div class="divide-y divide-slate-100">
@@ -98,7 +98,7 @@
 </div>
 
 <script>
-document.querySelectorAll('.position-edit-form').forEach(form => {
+document.querySelectorAll('.position-edit-form, .position-create-form').forEach(form => {
     const company = form.querySelector('.position-company');
     const department = form.querySelector('.position-department');
     const departmentOptions = Array.from(department.options).filter(option => option.dataset.company);

@@ -120,9 +120,22 @@ class OrganizationController extends Controller
         $validated = $request->validate([
             'company' => ['required', Rule::in(['ARTSCI', 'AFC'])],
             'department_id' => ['nullable', 'integer', 'exists:hr_departments,id'],
-            'title' => ['required', 'string', 'max:255'],
+            'title' => [
+                'required', 'string', 'max:255',
+                Rule::unique('hr_positions', 'title')->where('company', $request->input('company')),
+            ],
             'description' => ['nullable', 'string', 'max:2000'],
         ]);
+
+        if (! empty($validated['department_id'])) {
+            $department = HrDepartment::query()->findOrFail($validated['department_id']);
+            if ($department->company !== $validated['company']) {
+                return back()->withErrors([
+                    'department_id' => 'Select a department belonging to the position company.',
+                ])->withInput();
+            }
+        }
+
         $validated['is_active'] = true;
         HrPosition::create($validated);
 
@@ -134,7 +147,12 @@ class OrganizationController extends Controller
         $validated = $request->validate([
             'company' => ['required', Rule::in(['ARTSCI', 'AFC'])],
             'department_id' => ['nullable', 'integer', 'exists:hr_departments,id'],
-            'title' => ['required', 'string', 'max:255'],
+            'title' => [
+                'required', 'string', 'max:255',
+                Rule::unique('hr_positions', 'title')
+                    ->where('company', $request->input('company'))
+                    ->ignore($position->id),
+            ],
             'description' => ['nullable', 'string', 'max:2000'],
         ]);
 
