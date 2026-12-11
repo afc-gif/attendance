@@ -507,6 +507,32 @@ class HrManagementTest extends TestCase
             ->assertSee('position-department');
     }
 
+    public function test_soft_deleted_department_names_and_position_titles_can_be_reused(): void
+    {
+        $hr = User::factory()->create(['role' => 'hr', 'status' => 'approved']);
+        $department = HrDepartment::create(['company' => 'AFC', 'name' => 'Administration']);
+        $position = HrPosition::create([
+            'company' => 'AFC', 'department_id' => $department->id, 'title' => 'Administrator',
+        ]);
+
+        $position->delete();
+        $department->delete();
+
+        $this->actingAs($hr)->post(route('admin.hr.departments.store'), [
+            'company' => 'AFC', 'name' => 'Administration',
+        ])->assertRedirect()->assertSessionHas('success');
+
+        $newDepartment = HrDepartment::query()->where('company', 'AFC')->where('name', 'Administration')->firstOrFail();
+        $this->post(route('admin.hr.positions.store'), [
+            'company' => 'AFC', 'department_id' => $newDepartment->id, 'title' => 'Administrator',
+        ])->assertRedirect()->assertSessionHas('success');
+
+        $this->assertDatabaseCount('hr_departments', 2);
+        $this->assertDatabaseCount('hr_positions', 2);
+        $this->assertSame(1, HrDepartment::query()->where('company', 'AFC')->where('name', 'Administration')->count());
+        $this->assertSame(1, HrPosition::query()->where('company', 'AFC')->where('title', 'Administrator')->count());
+    }
+
     public function test_organization_edits_preserve_company_department_consistency_and_hr_authorization(): void
     {
         $hr = User::factory()->create(['role' => 'hr', 'status' => 'approved']);

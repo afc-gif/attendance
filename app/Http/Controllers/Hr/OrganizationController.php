@@ -26,7 +26,9 @@ class OrganizationController extends Controller
             'company' => ['required', Rule::in(['ARTSCI', 'AFC'])],
             'name' => [
                 'required', 'string', 'max:255',
-                Rule::unique('hr_departments', 'name')->where('company', $request->input('company')),
+                Rule::unique('hr_departments', 'name')
+                    ->where('company', $request->input('company'))
+                    ->whereNull('deleted_at'),
             ],
             'code' => ['nullable', 'string', 'max:50'],
             'description' => ['nullable', 'string', 'max:2000'],
@@ -46,6 +48,7 @@ class OrganizationController extends Controller
                 'required', 'string', 'max:255',
                 Rule::unique('hr_departments', 'name')
                     ->where('company', $request->input('company'))
+                    ->whereNull('deleted_at')
                     ->ignore($department->id),
             ],
             'code' => ['nullable', 'string', 'max:50'],
@@ -122,7 +125,9 @@ class OrganizationController extends Controller
             'department_id' => ['nullable', 'integer', 'exists:hr_departments,id'],
             'title' => [
                 'required', 'string', 'max:255',
-                Rule::unique('hr_positions', 'title')->where('company', $request->input('company')),
+                Rule::unique('hr_positions', 'title')
+                    ->where('company', $request->input('company'))
+                    ->whereNull('deleted_at'),
             ],
             'description' => ['nullable', 'string', 'max:2000'],
         ]);
@@ -151,6 +156,7 @@ class OrganizationController extends Controller
                 'required', 'string', 'max:255',
                 Rule::unique('hr_positions', 'title')
                     ->where('company', $request->input('company'))
+                    ->whereNull('deleted_at')
                     ->ignore($position->id),
             ],
             'description' => ['nullable', 'string', 'max:2000'],
