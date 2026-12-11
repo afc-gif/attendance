@@ -10,6 +10,7 @@ use App\Models\HrDepartment;
 use App\Models\HrPosition;
 use App\Models\User;
 use App\Services\EmployeeAccountService;
+use App\Services\EmployeeDocumentStorage;
 use App\Services\EmployeeIdService;
 use Illuminate\Http\Request;
 use Illuminate\Http\UploadedFile;
@@ -63,10 +64,11 @@ class EmployeeController extends Controller
         Request $request,
         EmployeeIdService $employeeIds,
         EmployeeAccountService $accounts,
+        EmployeeDocumentStorage $documentStorage,
     ) {
         $validated = $this->validateEmployee($request);
 
-        $employee = DB::transaction(function () use ($validated, $employeeIds, $accounts, $request) {
+        $employee = DB::transaction(function () use ($validated, $employeeIds, $accounts, $documentStorage, $request) {
             $validated['employee_id'] = $employeeIds->generate($validated['company']);
 
             $employee = Employee::create($validated);
@@ -82,7 +84,7 @@ class EmployeeController extends Controller
                 'notes' => 'Employee record created',
                 'created_by' => Auth::id(),
             ]);
-            $this->storeEmployeeDocuments($employee, $request);
+            $this->storeEmployeeDocuments($employee, $request, $documentStorage);
 
             return $employee;
         });
@@ -108,16 +110,16 @@ class EmployeeController extends Controller
         ));
     }
 
-    public function update(Request $request, Employee $employee, EmployeeAccountService $accounts)
+    public function update(Request $request, Employee $employee, EmployeeAccountService $accounts, EmployeeDocumentStorage $documentStorage)
     {
         $validated = $this->validateEmployee($request, $employee);
 
-        DB::transaction(function () use ($employee, $validated, $accounts, $request) {
+        DB::transaction(function () use ($employee, $validated, $accounts, $documentStorage, $request) {
             $oldDepartment = $employee->department_id;
             $oldPosition = $employee->position_id;
             $employee->update($validated);
             $this->syncEmergencyContact($employee, $validated);
-            $this->storeEmployeeDocuments($employee, $request);
+            $this->storeEmployeeDocuments($employee, $request, $documentStorage);
             $accounts->ensureAccount($employee);
 
             if ($oldDepartment != $employee->department_id || $oldPosition != $employee->position_id) {
@@ -443,7 +445,7 @@ class EmployeeController extends Controller
         );
     }
 
-    protected function storeEmployeeDocuments(Employee $employee, Request $request): void
+    protected function storeEmployeeDocuments(Employee $employee, Request $request, EmployeeDocumentStorage $documentStorage): void
     {
         $rules = [
             'cv' => ['nullable', 'file', 'mimes:pdf,jpg,jpeg,png', 'max:10240'],
@@ -472,11 +474,7 @@ class EmployeeController extends Controller
             }
 
             $documentType = str_replace('_', '-', $type);
-            $storedName = $file->store('hr-documents/'.$employee->employee_id, 'local');
-
-            if (! $storedName) {
-                throw new \RuntimeException('Unable to store employee document.');
-            }
+            $storedName = $documentStorage->store($employee, $file, $documentType, $type);
 
             EmployeeDocument::create([
                 'employee_id' => $employee->id,

@@ -4,6 +4,7 @@ namespace Tests\Feature;
 
 use App\Models\Employee;
 use App\Models\EmployeeDocument;
+use App\Services\EmployeeDocumentStorage;
 use App\Models\HrDepartment;
 use App\Models\HrPosition;
 use App\Models\HrSetting;
@@ -439,8 +440,45 @@ class HrManagementTest extends TestCase
 
         $document = EmployeeDocument::query()->where('employee_id', $employee->id)->where('document_type', 'cv')->firstOrFail();
         $this->assertTrue(Storage::disk('local')->exists($document->stored_name));
+        $this->assertStringStartsWith('hr/employees/'.$employee->employee_id.'/documents/cv/', $document->stored_name);
         $this->assertSame('resume.pdf', $document->original_name);
         $this->assertSame('cv', $document->document_type);
+    }
+
+    public function test_employee_documents_page_upload_uses_employee_private_document_folder(): void
+    {
+        Storage::fake('local');
+        $hr = User::factory()->create(['role' => 'hr', 'status' => 'approved']);
+        $employee = Employee::create([
+            'employee_id' => 'ART-DOC-UPLOAD-1', 'company' => 'ARTSCI', 'first_name' => 'Private', 'last_name' => 'Document',
+            'employment_type' => 'full_time', 'employment_status' => 'active', 'confirmation_status' => 'confirmed',
+        ]);
+
+        $this->actingAs($hr)->post(route('admin.hr.documents.store', $employee), [
+            'document_type' => 'Training Certificate',
+            'document' => UploadedFile::fake()->create('certificate.pdf', 100, 'application/pdf'),
+        ])->assertRedirect();
+
+        $document = $employee->documents()->firstOrFail();
+        $this->assertTrue(Storage::disk('local')->exists($document->stored_name));
+        $this->assertStringStartsWith('hr/employees/'.$employee->employee_id.'/documents/training-certificate/', $document->stored_name);
+    }
+
+    public function test_document_storage_rejects_a_missing_temporary_file_without_filesystem_error(): void
+    {
+        $employee = Employee::create([
+            'employee_id' => 'ART-MISSING-TEMP-1', 'company' => 'ARTSCI', 'first_name' => 'Missing', 'last_name' => 'Temporary File',
+            'employment_type' => 'full_time', 'employment_status' => 'active', 'confirmation_status' => 'confirmed',
+        ]);
+        $upload = UploadedFile::fake()->create('resume.pdf', 10, 'application/pdf');
+        unlink($upload->getPathname());
+
+        try {
+            app(EmployeeDocumentStorage::class)->store($employee, $upload, 'cv', 'cv');
+            $this->fail('A missing temporary upload should be rejected.');
+        } catch (\Illuminate\Validation\ValidationException $exception) {
+            $this->assertArrayHasKey('cv', $exception->errors());
+        }
     }
 
     public function test_hr_can_edit_department_and_position_details(): void

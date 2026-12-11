@@ -5,9 +5,11 @@ namespace App\Http\Controllers\Hr;
 use App\Http\Controllers\Controller;
 use App\Models\Employee;
 use App\Models\EmployeeDocument;
+use App\Services\EmployeeDocumentStorage;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\Storage;
+use Illuminate\Http\UploadedFile;
 use Symfony\Component\HttpFoundation\StreamedResponse;
 
 class DocumentController extends Controller
@@ -32,18 +34,16 @@ class DocumentController extends Controller
         return view('admin.hr.documents.index', compact('documents', 'employees'));
     }
 
-    public function store(Request $request, Employee $employee)
+    public function store(Request $request, Employee $employee, EmployeeDocumentStorage $documentStorage)
     {
         $validated = $request->validate([
             'document_type' => ['required', 'string', 'max:100'],
             'document' => ['required', 'file', 'mimes:pdf,jpg,jpeg,png', 'max:10240'],
         ]);
 
+        /** @var UploadedFile $file */
         $file = $validated['document'];
-        $storedName = $file->store('hr-documents/'.$employee->employee_id, 'local');
-        if (! $storedName) {
-            throw new \RuntimeException('Unable to store employee document.');
-        }
+        $storedName = $documentStorage->store($employee, $file, $validated['document_type'], 'document');
 
         EmployeeDocument::create([
             'employee_id' => $employee->id,
