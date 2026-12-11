@@ -448,6 +448,28 @@ class HrManagementTest extends TestCase
         ]);
     }
 
+    public function test_hr_can_create_departments_for_both_companies_and_duplicate_names_return_validation(): void
+    {
+        $hr = User::factory()->create(['role' => 'hr', 'status' => 'approved']);
+        HrDepartment::create(['company' => 'AFC', 'name' => 'Operations']);
+
+        $this->actingAs($hr)->post(route('admin.hr.departments.store'), [
+            'company' => 'AFC', 'name' => 'Operations',
+        ])->assertSessionHasErrors('name');
+
+        $this->post(route('admin.hr.departments.store'), [
+            'company' => 'ARTSCI', 'name' => 'Operations',
+        ])->assertRedirect()->assertSessionHas('success');
+
+        $this->post(route('admin.hr.departments.store'), [
+            'company' => 'AFC', 'name' => 'Finance',
+        ])->assertRedirect()->assertSessionHas('success');
+
+        $this->assertDatabaseHas('hr_departments', ['company' => 'ARTSCI', 'name' => 'Operations']);
+        $this->assertDatabaseHas('hr_departments', ['company' => 'AFC', 'name' => 'Finance']);
+        $this->assertDatabaseCount('hr_departments', 3);
+    }
+
     public function test_organization_edits_preserve_company_department_consistency_and_hr_authorization(): void
     {
         $hr = User::factory()->create(['role' => 'hr', 'status' => 'approved']);

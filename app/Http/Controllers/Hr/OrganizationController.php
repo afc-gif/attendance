@@ -24,7 +24,10 @@ class OrganizationController extends Controller
     {
         $validated = $request->validate([
             'company' => ['required', Rule::in(['ARTSCI', 'AFC'])],
-            'name' => ['required', 'string', 'max:255'],
+            'name' => [
+                'required', 'string', 'max:255',
+                Rule::unique('hr_departments', 'name')->where('company', $request->input('company')),
+            ],
             'code' => ['nullable', 'string', 'max:50'],
             'description' => ['nullable', 'string', 'max:2000'],
         ]);
@@ -39,7 +42,12 @@ class OrganizationController extends Controller
     {
         $validated = $request->validate([
             'company' => ['required', Rule::in(['ARTSCI', 'AFC'])],
-            'name' => ['required', 'string', 'max:255'],
+            'name' => [
+                'required', 'string', 'max:255',
+                Rule::unique('hr_departments', 'name')
+                    ->where('company', $request->input('company'))
+                    ->ignore($department->id),
+            ],
             'code' => ['nullable', 'string', 'max:50'],
             'description' => ['nullable', 'string', 'max:2000'],
         ]);
