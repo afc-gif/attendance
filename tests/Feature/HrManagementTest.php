@@ -417,6 +417,32 @@ class HrManagementTest extends TestCase
             ->assertSee('option.dataset.company === company && option.dataset.departmentId === departmentId', false);
     }
 
+    public function test_employee_update_saves_cv_upload_to_employee_document_storage(): void
+    {
+        Storage::fake('local');
+        $hr = User::factory()->create(['role' => 'hr', 'status' => 'approved']);
+        $employee = Employee::create([
+            'employee_id' => 'ART-CV-UPLOAD-1', 'company' => 'ARTSCI', 'first_name' => 'Resume', 'last_name' => 'Test',
+            'employment_type' => 'full_time', 'employment_status' => 'active', 'confirmation_status' => 'confirmed',
+        ]);
+        $cv = UploadedFile::fake()->create('resume.pdf', 100, 'application/pdf');
+
+        $this->actingAs($hr)->put(route('admin.hr.employees.update', $employee), [
+            'company' => 'ARTSCI',
+            'first_name' => 'Resume',
+            'last_name' => 'Test',
+            'employment_type' => 'full_time',
+            'employment_status' => 'active',
+            'confirmation_status' => 'confirmed',
+            'cv' => $cv,
+        ])->assertRedirect(route('admin.hr.employees.show', $employee));
+
+        $document = EmployeeDocument::query()->where('employee_id', $employee->id)->where('document_type', 'cv')->firstOrFail();
+        $this->assertTrue(Storage::disk('local')->exists($document->stored_name));
+        $this->assertSame('resume.pdf', $document->original_name);
+        $this->assertSame('cv', $document->document_type);
+    }
+
     public function test_hr_can_edit_department_and_position_details(): void
     {
         $hr = User::factory()->create(['role' => 'hr', 'status' => 'approved']);

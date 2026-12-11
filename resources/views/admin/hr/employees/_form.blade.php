@@ -3,6 +3,12 @@
 @php($selectedDepartment = old('department_id', $employee?->department_id))
 @php($selectedPosition = old('position_id', $employee?->position_id))
 @php($initialDepartmentPositions = $positions->filter(fn ($position) => $position->company === $selectedCompany && (string) $position->department_id === (string) $selectedDepartment))
+@if($errors->any())
+    <div role="alert" class="rounded-xl border border-rose-200 bg-rose-50 p-4 text-xs text-rose-900">
+        <p class="font-extrabold">Please correct the following before saving:</p>
+        <ul class="mt-2 list-inside list-disc space-y-1">@foreach($errors->all() as $error)<li>{{ $error }}</li>@endforeach</ul>
+    </div>
+@endif
 <div class="bg-white p-6 rounded-xl border border-slate-200 shadow-sm space-y-5">
     <h2 class="font-extrabold text-sm text-slate-800">Personal Information</h2>
     <div class="grid grid-cols-1 md:grid-cols-3 gap-4">
@@ -158,7 +164,7 @@
     <h2 class="font-extrabold text-sm text-slate-800">Secure Documents</h2>
     <div class="grid grid-cols-1 md:grid-cols-2 gap-4 text-xs font-bold text-slate-600">
         @foreach(['cv'=>'CV','certificates'=>'Certificates','identification_document'=>'Identification document','employment_letter'=>'Employment letter','supporting_document'=>'Other supporting document'] as $name => $label)
-            <label>{{ $label }}<input type="file" name="{{ $name }}" accept=".pdf,.jpg,.jpeg,.png" class="mt-1 w-full text-xs"></label>
+            <label>{{ $label }}<input type="file" name="{{ $name }}" accept=".pdf,.jpg,.jpeg,.png" class="mt-1 w-full text-xs">@error($name)<span class="mt-1 block text-[11px] font-semibold text-rose-700">{{ $message }}</span>@enderror</label>
         @endforeach
     </div>
 </div>

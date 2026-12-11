@@ -66,7 +66,7 @@ class EmployeeController extends Controller
     ) {
         $validated = $this->validateEmployee($request);
 
-        $employee = DB::transaction(function () use ($validated, $employeeIds, $accounts) {
+        $employee = DB::transaction(function () use ($validated, $employeeIds, $accounts, $request) {
             $validated['employee_id'] = $employeeIds->generate($validated['company']);
 
             $employee = Employee::create($validated);
@@ -82,7 +82,7 @@ class EmployeeController extends Controller
                 'notes' => 'Employee record created',
                 'created_by' => Auth::id(),
             ]);
-            $this->storeEmployeeDocuments($employee, request());
+            $this->storeEmployeeDocuments($employee, $request);
 
             return $employee;
         });
@@ -112,12 +112,12 @@ class EmployeeController extends Controller
     {
         $validated = $this->validateEmployee($request, $employee);
 
-        DB::transaction(function () use ($employee, $validated, $accounts) {
+        DB::transaction(function () use ($employee, $validated, $accounts, $request) {
             $oldDepartment = $employee->department_id;
             $oldPosition = $employee->position_id;
             $employee->update($validated);
             $this->syncEmergencyContact($employee, $validated);
-            $this->storeEmployeeDocuments($employee, request());
+            $this->storeEmployeeDocuments($employee, $request);
             $accounts->ensureAccount($employee);
 
             if ($oldDepartment != $employee->department_id || $oldPosition != $employee->position_id) {
@@ -458,6 +458,17 @@ class EmployeeController extends Controller
         foreach ($validated as $type => $file) {
             if (! $file) {
                 continue;
+            }
+
+            // Empty optional file controls can arrive as UploadedFile objects with no temp path.
+            if ($file instanceof UploadedFile && $file->getError() === UPLOAD_ERR_NO_FILE) {
+                continue;
+            }
+
+            if (! ($file instanceof UploadedFile) || ! $file->isValid() || blank($file->getPathname())) {
+                throw \Illuminate\Validation\ValidationException::withMessages([
+                    $type => 'The file upload failed. Please select the file again and retry.',
+                ]);
             }
 
             $documentType = str_replace('_', '-', $type);
